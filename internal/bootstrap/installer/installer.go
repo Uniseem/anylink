@@ -2,6 +2,7 @@
 package installer
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -159,8 +160,44 @@ func Install(cfg Config) error {
 	if err := writeState(stPath, st); err != nil {
 		return err
 	}
+
+	// Control-hosted listener: request Ready (server stubs PREPARED).
+	readyURL := strings.TrimRight(b.MgmtBaseURL, "/") + "/join/ready"
+	readyBody, _ := json.Marshal(map[string]string{"jti": st.JTI})
+	readyReq, err := http.NewRequest(http.MethodPost, readyURL, bytes.NewReader(readyBody))
+	if err != nil {
+		return err
+	}
+	readyReq.Header.Set("Content-Type", "application/json")
+	readyResp, err := client.Do(readyReq)
+	if err != nil {
+		_ = writeState(stPath, failedState(st, err))
+		return err
+	}
+	defer func() { _ = readyResp.Body.Close() }()
+	readyRaw, _ := io.ReadAll(io.LimitReader(readyResp.Body, 1<<20))
+	if readyResp.StatusCode != http.StatusOK {
+		err := fmt.Errorf("bootstrap: ready status %d: %s", readyResp.StatusCode, string(readyRaw))
+		_ = writeState(stPath, failedState(st, err))
+		return err
+	}
+	if err := writeFile0700(filepath.Join(cfg.DataDir, "ready.json"), readyRaw); err != nil {
+		return err
+	}
+	var ready map[string]any
+	_ = json.Unmarshal(readyRaw, &ready)
+	if cert, ok := ready["node_cert_pem"].(string); ok && cert != "" {
+		if err := writeFile0700(filepath.Join(cfg.DataDir, "keys", "node.crt.pem"), []byte(cert)); err != nil {
+			return err
+		}
+	}
+	st.State = "ready_received"
+	st.UpdatedAt = time.Now().Unix()
+	if err := writeState(stPath, st); err != nil {
+		return err
+	}
 	if cfg.Stdout != nil {
-		_, _ = fmt.Fprintf(cfg.Stdout, "claimed jti=%s pending_node_id=%d\n", st.JTI, st.PendingNodeID)
+		_, _ = fmt.Fprintf(cfg.Stdout, "ready node_id=%v overlay=%v\n", ready["node_id"], ready["overlay_ip"])
 	}
 	return nil
 }

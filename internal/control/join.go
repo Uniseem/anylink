@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -32,6 +33,10 @@ type JoinService struct {
 	SPKIPin       string // sha256//base64 of control leaf SPKI
 	MgmtBaseURL   string // optional override (tests / ListenAddr)
 	placeholderBS []byte
+
+	extrasOnce sync.Once
+	extrasMu   sync.Mutex
+	extras     map[string]*claimExtras
 }
 
 func LoadJoinService(root string, cj *ControlJSON) (*JoinService, error) {

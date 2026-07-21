@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -133,7 +134,7 @@ func TestJoinTokenClaimBootstrapInstall(t *testing.T) {
 	}
 
 	// Forbidden digest
-	resp, err = client.Get("https://" + addr + "/bootstrap/sha256/" + "00"+dig[2:])
+	resp, err = client.Get("https://" + addr + "/bootstrap/sha256/" + "00" + dig[2:])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +162,7 @@ func TestJoinTokenClaimBootstrapInstall(t *testing.T) {
 	if err := json.Unmarshal(stRaw, &st); err != nil {
 		t.Fatal(err)
 	}
-	if st.State != "claimed" || st.PendingNodeID == 0 {
+	if st.State != "ready_received" || st.PendingNodeID == 0 {
 		t.Fatalf("%+v", st)
 	}
 
@@ -181,7 +182,7 @@ func TestJoinTokenClaimBootstrapInstall(t *testing.T) {
 		t.Fatalf("claim replay %d %s", resp.StatusCode, b)
 	}
 
-	// prepared + ready
+	// prepared + ready (Ready returns leaf cert payload)
 	prep, _ := json.Marshal(map[string]string{"jti": st.JTI})
 	req, _ = http.NewRequest(http.MethodPost, "https://"+addr+"/join/prepared", bytes.NewReader(prep))
 	req.Header.Set("Content-Type", "application/json")
@@ -199,9 +200,21 @@ func TestJoinTokenClaimBootstrapInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	readyBody, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
 	if resp.StatusCode != 200 {
-		t.Fatalf("ready %d", resp.StatusCode)
+		t.Fatalf("ready %d %s", resp.StatusCode, readyBody)
+	}
+	var ready map[string]any
+	if err := json.Unmarshal(readyBody, &ready); err != nil {
+		t.Fatal(err)
+	}
+	if ready["node_cert_pem"] == nil || ready["overlay_ip"] == nil || ready["node_id"] == nil {
+		t.Fatalf("incomplete ready: %v", ready)
+	}
+	certPEM, _ := ready["node_cert_pem"].(string)
+	if !strings.Contains(certPEM, "BEGIN CERTIFICATE") {
+		t.Fatalf("bad cert: %q", certPEM[:min(40, len(certPEM))])
 	}
 
 	cancel()

@@ -53,6 +53,21 @@ func TestInstallVerifiesAndClaims(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(sess)
 	})
+	mux.HandleFunc("POST /join/ready", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			JTI string `json:"jti"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		_ = ctl.MarkListenerPrepared(req.JTI)
+		if err := ctl.Ready(req.JTI); err != nil {
+			http.Error(w, err.Error(), 409)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"node_id": 101, "overlay_ip": "198.18.0.101",
+			"node_cert_pem": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
+		})
+	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -86,7 +101,7 @@ func TestInstallVerifiesAndClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	var st installer.InstallState
-	if err := json.Unmarshal(stRaw, &st); err != nil || st.State != "claimed" {
+	if err := json.Unmarshal(stRaw, &st); err != nil || st.State != "ready_received" {
 		t.Fatalf("%s %v", stRaw, err)
 	}
 }

@@ -229,6 +229,18 @@ func (c *Controller) Ready(jti string) error {
 	return nil
 }
 
+// Session returns a copy of the Join session for jti.
+func (c *Controller) Session(jti string) (*Session, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	s, ok := c.sessions[jti]
+	if !ok {
+		return nil, errors.New("provisioning: no session")
+	}
+	cp := *s
+	return &cp, nil
+}
+
 // VerifyBootstrapDigest checks anonymous bootstrap asset pin.
 func VerifyBootstrapDigest(wantHex string, blob []byte) error {
 	sum := sha256.Sum256(blob)
