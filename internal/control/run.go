@@ -115,6 +115,12 @@ func Run(cfg RunConfig) error {
 	api := uiapi.NewServerWithHash(adminHash, "admin", svc, active.Revision)
 	api.Access = accessFromControl(cj)
 
+	dp, err := startDataplane(root, cj)
+	if err != nil {
+		return err
+	}
+	defer dp.Close()
+
 	mux := http.NewServeMux()
 	mux.Handle("/ui/api/", api.Handler())
 	mux.Handle("/ui/", http.StripPrefix("/ui/", http.FileServer(http.FS(ui.Static))))
@@ -122,6 +128,7 @@ func Run(cfg RunConfig) error {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok": true, "network_id": active.NetworkID, "revision": active.Revision,
+			"dataplane": dp.Status,
 		})
 	})
 

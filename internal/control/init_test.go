@@ -24,7 +24,7 @@ func testInitConfig(dir string) control.InitConfig {
 		EndpointHost:  "ctrl.example.test",
 		WGPort:        51820,
 		MgmtPort:      8443,
-		ListenWG:      51820,
+		ListenWG:      41820, // test-only WG listen port
 		ListenMgmt:    8443,
 		NetworkName:   "testnet",
 		AdminPassword: "correct-horse-battery",
@@ -47,6 +47,8 @@ func TestInitCreatesLayoutAndRefusesReinit(t *testing.T) {
 		"identity/ca.crt.pem",
 		"identity/control.crt.pem",
 		"identity/admin_password.json",
+		"identity/wg_private.key",
+		"identity/wg_public.key",
 		"control.db",
 	} {
 		p := filepath.Join(dir, rel)
@@ -130,6 +132,19 @@ func TestControlRunHealthAndLogin(t *testing.T) {
 	if !healthOK {
 		cancel()
 		t.Fatal("healthz not ready", <-errCh)
+	}
+
+	// Dataplane: Linux enabled; other OS linux_only.
+	respH, err := client.Get("https://" + addr + "/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hz map[string]any
+	_ = json.NewDecoder(respH.Body).Decode(&hz)
+	_ = respH.Body.Close()
+	dp, _ := hz["dataplane"].(map[string]any)
+	if dp == nil {
+		t.Fatalf("missing dataplane: %v", hz)
 	}
 
 	body := `{"username":"admin","password":"correct-horse-battery"}`

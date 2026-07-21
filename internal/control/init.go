@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"anylink/internal/controller/snapshot"
+	"anylink/internal/dataplane/wgdevice"
 	"anylink/internal/storage/sqlite"
 	"anylink/internal/uiapi"
 )
@@ -161,15 +162,18 @@ func Init(cfg InitConfig) error {
 		return err
 	}
 
-	wgPub, wgPriv, err := randomKeyPairHex()
+	wgKP, err := wgdevice.GenerateKeyPair()
 	if err != nil {
+		return err
+	}
+	if err := writeFile0600(filepath.Join(root, "identity", "wg_private.key"), []byte(wgKP.PrivateHex)); err != nil {
+		return err
+	}
+	if err := writeFile0600(filepath.Join(root, "identity", "wg_public.key"), []byte(wgKP.PublicHex)); err != nil {
 		return err
 	}
 	signPub, signPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		return err
-	}
-	if err := writeFile0600(filepath.Join(root, "identity", "wg_private.key"), []byte(wgPriv)); err != nil {
 		return err
 	}
 	if err := writeFile0600(filepath.Join(root, "identity", "sign_private.key"), []byte(hex.EncodeToString(signPriv))); err != nil {
@@ -215,7 +219,7 @@ func Init(cfg InitConfig) error {
 		lifecycle_state, agent_version, desired_config_version, created_at, last_seen_at
 	) VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL,'active','',1,?,?)`,
 		cfg.NetworkName+"-controller", strings.ToLower(cfg.NetworkName+"-controller"),
-		wgPub, hex.EncodeToString(signPub), string(leafCertPEM), serial,
+		wgKP.PublicHex, hex.EncodeToString(signPub), string(leafCertPEM), serial,
 		cfg.ListenWG, cfg.ListenMgmt, arch, now, now,
 	)
 	if err != nil {
@@ -318,21 +322,6 @@ func writeFile0600(path string, b []byte) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o600)
-}
-
-func randomKeyPairHex() (pubHex, privHex string, err error) {
-	priv := make([]byte, 32)
-	if _, err = rand.Read(priv); err != nil {
-		return "", "", err
-	}
-	// Store opaque 32-byte private; public is SHA-less placeholder for DB uniqueness —
-	// WireGuard Curve25519 derivation happens when dataplane is wired. For init we keep
-	// a second random 32 as "public" identity material unique in DB.
-	pub := make([]byte, 32)
-	if _, err = rand.Read(pub); err != nil {
-		return "", "", err
-	}
-	return hex.EncodeToString(pub), hex.EncodeToString(priv), nil
 }
 
 func generateNetworkTLS(networkID string, nodeID uint64) (caCertPEM, caKeyPEM, leafCertPEM, leafKeyPEM []byte, serial string, err error) {
