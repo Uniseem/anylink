@@ -3,17 +3,20 @@
 package control
 
 import (
+	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"anylink/internal/dataplane/memtun"
+	"anylink/internal/dataplane/overlaytun"
 	"anylink/internal/dataplane/wgbind"
 	"anylink/internal/dataplane/wgdevice"
 )
 
-// startDataplane brings up MemTUN + AnylinkBind + WireGuard Device for the controller node.
+// startDataplane brings up MemTUN + AnylinkBind + WireGuard, and best-effort Overlay TUN bridge.
 func startDataplane(root string, cj *ControlJSON) (*Dataplane, error) {
 	privPath := filepath.Join(root, "identity", "wg_private.key")
 	privHex, err := os.ReadFile(privPath)
@@ -25,7 +28,11 @@ func startDataplane(root string, cj *ControlJSON) (*Dataplane, error) {
 	if err != nil {
 		return &Dataplane{Status: DataplaneStatus{Enabled: false, Reason: err.Error()}}, nil
 	}
-	tun := memtun.New(memtun.Config{Name: "anylink-ctrl"})
+	mtu := cj.OverlayMTU
+	if mtu <= 0 {
+		mtu = 1280
+	}
+	tun := memtun.New(memtun.Config{Name: "anylink-ctrl", MTU: mtu + 20})
 	eng := wgdevice.Open(tun, bind, "ctrl-wg: ")
 	port := uint16(cj.ListenWG)
 	if err := eng.Apply(wgdevice.DeviceSpec{
@@ -39,10 +46,43 @@ func startDataplane(root string, cj *ControlJSON) (*Dataplane, error) {
 		eng.Close()
 		return nil, err
 	}
+
+	status := DataplaneStatus{
+		Enabled: true, ListenPort: eng.ListenPort(), Alive: true,
+	}
+	fwd := forwarderFromControl(cj)
+	ctx, cancel := context.WithCancel(context.Background())
+
+	var stopBridge func()
+	overlayAddr := netip.PrefixFrom(parseAddr(cj.OverlayIP), 32)
+	ov, err := overlaytun.Open(overlaytun.Config{
+		Name:        "anylink0",
+		Addr:        overlayAddr,
+		OverlayCIDR: parsePrefix(cj.OverlayCIDR),
+		MTU:         mtu,
+	})
+	if err != nil {
+		status.Reason = "overlay_tun: " + err.Error()
+	} else {
+		var bst overlaytun.BridgeStatus
+		stopBridge, bst = overlaytun.StartBridge(ctx, ov, tun, fwd)
+		status.OverlayTUN = bst.Running
+		status.OverlayName = bst.Overlay
+		status.Forwarding = bst.Running
+		if !bst.Running {
+			status.Reason = bst.Reason
+			_ = ov.Close()
+		}
+	}
+
 	return &Dataplane{
-		Status: DataplaneStatus{
-			Enabled: true, ListenPort: eng.ListenPort(), Alive: true,
+		Status: status,
+		close: func() {
+			cancel()
+			if stopBridge != nil {
+				stopBridge()
+			}
+			eng.Close()
 		},
-		close: eng.Close,
 	}, nil
 }
