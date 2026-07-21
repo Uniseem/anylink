@@ -44,12 +44,11 @@ func NewDefault() (*AnylinkBind, error) {
 func (b *AnylinkBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
-		return nil, 0, net.ErrClosed
-	}
 	if b.opened {
 		return nil, 0, conn.ErrBindAlreadyOpen
 	}
+	// WireGuard BindUpdate does Close then Open; allow reopen after Close.
+	b.closed = false
 
 	fns, actual, err := b.inner.Open(port)
 	if err != nil {
@@ -61,10 +60,11 @@ func (b *AnylinkBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 		return nil, 0, err
 	}
 
-	b.plat.stopErrQ = make(chan struct{})
+	b.plat = bindPlatform{stopErrQ: make(chan struct{})}
 	if err := b.startErrorQueueReaders(); err != nil {
-		_ = b.inner.Close()
 		close(b.plat.stopErrQ)
+		b.plat = bindPlatform{}
+		_ = b.inner.Close()
 		return nil, 0, err
 	}
 
@@ -128,13 +128,14 @@ func setAndVerifyIPv6PMTU(fd int) error {
 }
 
 func (b *AnylinkBind) startErrorQueueReaders() error {
+	stop := b.plat.stopErrQ
 	if fd, err := b.peek.PeekLookAtSocketFd4(); err == nil {
 		dup, err := unix.Dup(fd)
 		if err != nil {
 			return errors.Join(ErrOptionFailed, err)
 		}
 		b.plat.dup4 = dup
-		go b.readErrQueue(dup, 4)
+		go b.readErrQueue(dup, 4, stop)
 	}
 	if fd, err := b.peek.PeekLookAtSocketFd6(); err == nil {
 		dup, err := unix.Dup(fd)
@@ -142,17 +143,17 @@ func (b *AnylinkBind) startErrorQueueReaders() error {
 			return errors.Join(ErrOptionFailed, err)
 		}
 		b.plat.dup6 = dup
-		go b.readErrQueue(dup, 6)
+		go b.readErrQueue(dup, 6, stop)
 	}
 	return nil
 }
 
-func (b *AnylinkBind) readErrQueue(fd int, family int) {
+func (b *AnylinkBind) readErrQueue(fd int, family int, stop <-chan struct{}) {
 	buf := make([]byte, 2048)
 	oob := make([]byte, 2048)
 	for {
 		select {
-		case <-b.plat.stopErrQ:
+		case <-stop:
 			return
 		default:
 		}
@@ -163,14 +164,14 @@ func (b *AnylinkBind) readErrQueue(fd int, family int) {
 				pfd := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLERR}}
 				_, _ = unix.Poll(pfd, 500)
 				select {
-				case <-b.plat.stopErrQ:
+				case <-stop:
 					return
 				default:
 					continue
 				}
 			}
 			select {
-			case <-b.plat.stopErrQ:
+			case <-stop:
 				return
 			default:
 				continue
@@ -187,9 +188,10 @@ func (b *AnylinkBind) readErrQueue(fd int, family int) {
 func (b *AnylinkBind) Close() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.closed {
-		return nil
+	if !b.opened && b.plat.stopErrQ == nil {
+		return b.inner.Close()
 	}
+	b.opened = false
 	b.closed = true
 	b.plat.errOnce.Do(func() {
 		if b.plat.stopErrQ != nil {
@@ -204,7 +206,10 @@ func (b *AnylinkBind) Close() error {
 		_ = unix.Close(b.plat.dup6)
 		b.plat.dup6 = 0
 	}
-	return b.inner.Close()
+	err := b.inner.Close()
+	// Reset so a subsequent Open (BindUpdate) can start fresh readers.
+	b.plat = bindPlatform{}
+	return err
 }
 
 func (b *AnylinkBind) Send(bufs [][]byte, ep conn.Endpoint) error {

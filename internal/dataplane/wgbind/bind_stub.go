@@ -24,6 +24,7 @@ func (b *AnylinkBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
 
 func (b *AnylinkBind) Close() error {
 	b.mu.Lock()
+	b.opened = false
 	b.closed = true
 	b.mu.Unlock()
 	return b.inner.Close()

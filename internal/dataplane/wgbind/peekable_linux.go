@@ -17,10 +17,9 @@ import (
 // peekableUDPBind is a minimal Linux Bind with PeekLookAtSocketFd.
 // Required because pinned wireguard-go only builds PeekLookAtSocketFd for android.
 type peekableUDPBind struct {
-	mu     sync.Mutex
-	ipv4   *net.UDPConn
-	ipv6   *net.UDPConn
-	closed bool
+	mu   sync.Mutex
+	ipv4 *net.UDPConn
+	ipv6 *net.UDPConn
 }
 
 func newPeekableUDPBind() *peekableUDPBind {
@@ -99,7 +98,6 @@ func makeRecv(uc *net.UDPConn) conn.ReceiveFunc {
 func (b *peekableUDPBind) Close() error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.closed = true
 	var err error
 	if b.ipv4 != nil {
 		err = b.ipv4.Close()
