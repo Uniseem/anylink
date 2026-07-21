@@ -26,6 +26,9 @@ coverage.out
 coverage.html
 *.prof
 
+# Go fuzz cache (keep hand-written corpus/)
+**/testdata/fuzz/
+
 # Local env
 .env
 .env.*
