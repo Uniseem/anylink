@@ -120,7 +120,8 @@ func (f *Forwarder) HandleWGPlaintext(raw []byte) (toWG [][]byte, localInner []b
 			f.C.DeliveredLocal.Add(1)
 			return nil, append([]byte(nil), inner.Raw...)
 		}
-		return f.forwardInner(inner, true)
+		toWG, _ := f.forwardInner(inner, true)
+		return toWG, nil
 	default:
 		f.C.DropProto.Add(1)
 		return nil, nil

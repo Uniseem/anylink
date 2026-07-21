@@ -51,7 +51,9 @@ func TestBuildParseRoundTrip(t *testing.T) {
 }
 
 func TestRejectBadMagic(t *testing.T) {
-	_, err := linkprobe.ParsePayload([]byte("BADMAGIC!1234567890123456789012345"))
+	buf := make([]byte, linkprobe.HeaderSize)
+	copy(buf, []byte("BADMAGIC"))
+	_, err := linkprobe.ParsePayload(buf)
 	if err != linkprobe.ErrBadMagic {
 		t.Fatalf("%v", err)
 	}
