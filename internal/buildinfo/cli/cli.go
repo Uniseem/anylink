@@ -5,13 +5,14 @@ import (
 	"io"
 	"os"
 
+	bootstrapcli "anylink/internal/bootstrap/cli"
 	"anylink/internal/buildinfo"
 	"anylink/internal/control"
 )
 
 const NotImplemented = "not_implemented"
 
-// Run is the shared entrypoint. anylink supports control init|run; other binaries stay stubbed.
+// Run is the shared entrypoint. anylink supports control init|run; bootstrap supports install.
 func Run(binary string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-version" || args[0] == "version") {
 		if err := buildinfo.WriteVersion(stdout, binary); err != nil {
@@ -22,6 +23,9 @@ func Run(binary string, args []string, stdout, stderr io.Writer) int {
 	}
 	if binary == "anylink" && len(args) >= 1 && args[0] == "control" {
 		return control.RunCLI(args[1:], stdout, stderr)
+	}
+	if binary == "anylink-bootstrap" {
+		return bootstrapcli.Run(args, os.Stdin, stdout, stderr)
 	}
 	_, _ = fmt.Fprintln(stderr, NotImplemented)
 	return 1

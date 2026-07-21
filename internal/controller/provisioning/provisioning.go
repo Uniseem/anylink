@@ -101,12 +101,12 @@ type ClaimRequest struct {
 
 // Session tracks a Join after claim.
 type Session struct {
-	JTI            string
-	Nonce          string
-	KeyFingerprint string
-	PendingNodeID  uint64
-	State          string // claimed|listener_preparing|ready|...
-	PreparedLinks  bool
+	JTI            string `json:"jti"`
+	Nonce          string `json:"nonce"`
+	KeyFingerprint string `json:"key_fingerprint"`
+	PendingNodeID  uint64 `json:"pending_node_id"`
+	State          string `json:"state"` // claimed|listener_preparing|ready|...
+	PreparedLinks  bool   `json:"prepared_links"`
 }
 
 // AddressPool tracks overlay/transport allocations and burns (§17.3).

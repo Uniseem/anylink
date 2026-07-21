@@ -63,14 +63,19 @@ func (m *MemoryService) GetLink(id uint64) (*operations.Link, error) {
 	return m.Ops.Get(id)
 }
 
+// TokenCreator issues Join Ticket/Bundle material once on create_token.
+// Return value is merged into the 202 response; must not log Bundle contents.
+type TokenCreator func(body []byte) (map[string]any, error)
+
 // Server hosts /ui/api per OpenAPI.
 type Server struct {
-	Access   AccessConfig
-	Sessions *SessionStore
-	Admin    PasswordHash
-	Username string
-	Kernel   *MutationKernel
-	Svc      Service
+	Access          AccessConfig
+	Sessions        *SessionStore
+	Admin           PasswordHash
+	Username        string
+	Kernel          *MutationKernel
+	Svc             Service
+	CreateJoinToken TokenCreator
 }
 
 func NewServer(adminPassword string, svc Service, revision uint64) (*Server, error) {
@@ -107,7 +112,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /ui/api/links", s.requireSession(s.requireCSRF(s.handleCreateLink)))
 	mux.HandleFunc("POST /ui/api/path-preview", s.requireSession(s.handlePathPreview))
 	mux.HandleFunc("PATCH /ui/api/nodes/{id}", s.requireSession(s.requireCSRF(s.handleMutation("rename_node"))))
-	mux.HandleFunc("POST /ui/api/tokens", s.requireSession(s.requireCSRF(s.handleMutation("create_token"))))
+	mux.HandleFunc("POST /ui/api/tokens", s.requireSession(s.requireCSRF(s.handleCreateToken)))
 	mux.HandleFunc("POST /ui/api/policies", s.requireSession(s.requireCSRF(s.handleMutation("create_policy"))))
 	return AllowlistMiddleware(s.Access, mux)
 }
@@ -241,6 +246,47 @@ func (s *Server) handlePathPreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, s.Svc.PathPreview(req.SrcNodeID, req.DstNodeID))
+}
+
+func (s *Server) handleCreateToken(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "read body", nil, newRequestID())
+		return
+	}
+	if len(strings.TrimSpace(string(body))) == 0 {
+		writeError(w, http.StatusBadRequest, "invalid_request", "base_snapshot_revision required", nil, newRequestID())
+		return
+	}
+	rev, err := DecodeRevisionBody(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid_request", "bad json", nil, newRequestID())
+		return
+	}
+	op, created, err := s.Kernel.BeginMutation(r, body, rev, "create_token")
+	if err != nil {
+		s.writeMutationErr(w, err)
+		return
+	}
+	resp := map[string]any{
+		"operation_id":           op.ID,
+		"state":                  op.State,
+		"base_snapshot_revision": op.BaseSnapshotRevision,
+		"kind":                   op.Kind,
+	}
+	// Install command / bundle only on first acceptance (TOFU once).
+	if created && s.CreateJoinToken != nil {
+		extra, err := s.CreateJoinToken(body)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "internal", err.Error(), nil, newRequestID())
+			return
+		}
+		for k, v := range extra {
+			resp[k] = v
+		}
+		resp["state"] = "succeeded"
+	}
+	writeJSON(w, http.StatusAccepted, resp)
 }
 
 func (s *Server) handleMutation(kind string) http.HandlerFunc {

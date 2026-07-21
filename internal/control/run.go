@@ -2,8 +2,10 @@ package control
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -115,6 +117,11 @@ func Run(cfg RunConfig) error {
 	api := uiapi.NewServerWithHash(adminHash, "admin", svc, active.Revision)
 	api.Access = accessFromControl(cj)
 
+	joinSvc, err := LoadJoinService(root, cj)
+	if err != nil {
+		return err
+	}
+
 	dp, err := startDataplane(root, cj)
 	if err != nil {
 		return err
@@ -122,13 +129,14 @@ func Run(cfg RunConfig) error {
 	defer dp.Close()
 
 	mux := http.NewServeMux()
+	joinSvc.Mount(mux)
 	mux.Handle("/ui/api/", api.Handler())
 	mux.Handle("/ui/", http.StripPrefix("/ui/", http.FileServer(http.FS(ui.Static))))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"ok": true, "network_id": active.NetworkID, "revision": active.Revision,
-			"dataplane": dp.Status,
+			"dataplane": dp.Status, "join": true,
 		})
 	})
 
@@ -136,6 +144,32 @@ func Run(cfg RunConfig) error {
 	if addr == "" {
 		addr = fmt.Sprintf(":%d", cj.ListenMgmt)
 	}
+	// Advertise reachable mgmt URL for Join Bundle (ListenAddr override in tests).
+	if cfg.ListenAddr != "" {
+		joinSvc.MgmtBaseURL = "https://" + cfg.ListenAddr
+	} else {
+		joinSvc.MgmtBaseURL = fmt.Sprintf("https://%s:%d", cj.EndpointHost, cj.MgmtPort)
+	}
+	api.CreateJoinToken = func(body []byte) (map[string]any, error) {
+		var req struct {
+			ListenerNodeID  uint64 `json:"listener_node_id"`
+			NodeName        string `json:"node_name"`
+			ClaimTTLSeconds int    `json:"claim_ttl_seconds"`
+		}
+		_ = json.Unmarshal(body, &req)
+		res, err := joinSvc.CreateToken(req.ListenerNodeID, req.NodeName, req.ClaimTTLSeconds, "")
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256([]byte(res.InstallCommand))
+		return map[string]any{
+			"jti":                res.JTI,
+			"install_command":    res.InstallCommand,
+			"bundle":             res.Bundle,
+			"bundle_fingerprint": "sha256:" + hex.EncodeToString(sum[:]),
+		}, nil
+	}
+
 	ln, err := tls.Listen("tcp", addr, listenerTLS)
 	if err != nil {
 		return err

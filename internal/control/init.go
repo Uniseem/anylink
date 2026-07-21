@@ -179,6 +179,9 @@ func Init(cfg InitConfig) error {
 	if err := writeFile0600(filepath.Join(root, "identity", "sign_private.key"), []byte(hex.EncodeToString(signPriv))); err != nil {
 		return err
 	}
+	if err := writeFile0600(filepath.Join(root, "identity", "sign_public.key"), []byte(hex.EncodeToString(signPub))); err != nil {
+		return err
+	}
 
 	cj := ControlJSON{
 		NetworkID: networkID, NetworkName: cfg.NetworkName,
