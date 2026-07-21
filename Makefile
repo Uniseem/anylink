@@ -15,7 +15,22 @@ LDFLAGS := -s -w \
 CMDS := anylink anylink-launcher anylink-bootstrap anylink-sign
 PLATFORMS := linux/amd64 linux/arm64
 
-.PHONY: all test race lint build sbom repro-check clean
+.PHONY: all test race lint build sbom repro-check pack clean
+
+pack: sbom
+	@mkdir -p $(DIST)/package
+	@cp $(DIST)/anylink-linux-amd64 $(DIST)/anylink-linux-arm64 \
+		$(DIST)/anylink-launcher-linux-amd64 $(DIST)/anylink-launcher-linux-arm64 \
+		$(DIST)/anylink-bootstrap-linux-amd64 $(DIST)/anylink-bootstrap-linux-arm64 \
+		$(DIST)/anylink-sign-linux-amd64 $(DIST)/anylink-sign-linux-arm64 \
+		$(DIST)/sbom.spdx.json $(DIST)/package/ 2>/dev/null || true
+	@printf '%s\n' \
+		'Anylink v1 install package (T16)' \
+		'Binaries: anylink, anylink-launcher, anylink-bootstrap, anylink-sign' \
+		'Platforms: linux-amd64, linux-arm64' \
+		'SBOM: sbom.spdx.json' \
+		> $(DIST)/package/README.txt
+	@echo "package staged at $(DIST)/package"
 
 all: test build
 
