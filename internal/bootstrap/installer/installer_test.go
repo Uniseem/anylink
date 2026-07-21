@@ -48,7 +48,7 @@ func TestInstallVerifiesAndClaims(t *testing.T) {
 			JTI: req.JTI, Nonce: req.Nonce, KeyFingerprint: req.KeyFingerprint, Now: time.Now().Unix(),
 		})
 		if err != nil {
-			http.Error(w, err.Error(), 400)
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(sess)
@@ -60,7 +60,7 @@ func TestInstallVerifiesAndClaims(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		_ = ctl.MarkListenerPrepared(req.JTI)
 		if err := ctl.Ready(req.JTI); err != nil {
-			http.Error(w, err.Error(), 409)
+			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{
