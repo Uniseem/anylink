@@ -19,6 +19,7 @@ import (
 
 	"anylink/internal/bootstrap/installer"
 	"anylink/internal/control"
+
 	"github.com/google/uuid"
 )
 
