@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://anylink.local/spec/release-manifest.schema.json",
+  "title": "ReleaseManifest",
+  "description": "Design §19.1 / §38 release manifest compatibility metadata.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "protocol_min",
+    "protocol_max",
+    "config_schema_min",
+    "config_schema_max",
+    "local_state_schema_min",
+    "local_state_schema_max",
+    "controller_db_schema_from",
+    "controller_db_schema_to",
+    "assets"
+  ],
+  "properties": {
+    "version": { "type": "string", "minLength": 1 },
+    "protocol_min": { "type": "integer", "minimum": 1 },
+    "protocol_max": { "type": "integer", "minimum": 1 },
+    "config_schema_min": { "type": "integer", "minimum": 1 },
+    "config_schema_max": { "type": "integer", "minimum": 1 },
+    "local_state_schema_min": { "type": "integer", "minimum": 1 },
+    "local_state_schema_max": { "type": "integer", "minimum": 1 },
+    "controller_db_schema_from": { "type": "integer", "minimum": 1 },
+    "controller_db_schema_to": { "type": "integer", "minimum": 1 },
+    "assets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["platform", "component", "sha256", "size_bytes"],
+        "properties": {
+          "platform": { "type": "string" },
+          "component": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+          "size_bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

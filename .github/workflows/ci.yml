@@ -1,0 +1,78 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: lint-test-race
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: v1.64.8
+          args: ./...
+
+      - name: go test
+        run: go test ./...
+
+      - name: go test -race
+        run: go test -race ./...
+
+  build:
+    name: cross-build-sbom
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install syft
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/anchore/syft/main/install.sh | sh -s -- -b /usr/local/bin
+
+      - name: Cross-compile and SBOM
+        run: |
+          make build sbom \
+            VERSION="${{ github.ref_name }}" \
+            COMMIT="${{ github.sha }}" \
+            BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+
+      - name: Repro check
+        run: |
+          make repro-check \
+            VERSION="0.0.0-ci" \
+            COMMIT="${{ github.sha }}" \
+            BUILD_TIME="1970-01-01T00:00:00Z"
+
+      - name: Verify --version
+        run: |
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o /tmp/anylink-check ./cmd/anylink
+          /tmp/anylink-check --version | tee /tmp/version.txt
+          grep -q 'protocol: 1-1' /tmp/version.txt
+          grep -q 'config_schema: 1-1' /tmp/version.txt
+          ! grep -E '(/Users/|/home/|[A-Za-z]:\\)' /tmp/version.txt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: anylink-dist
+          path: |
+            dist/*
+            dist/sbom.spdx.json

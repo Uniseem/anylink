@@ -1,0 +1,5 @@
+{
+  "name": "literals-and-escape",
+  "input": {"s": "hello\nworld", "n": 0, "t": true, "f": false, "u": null},
+  "canonical": "{\"f\":false,\"n\":0,\"s\":\"hello\\nworld\",\"t\":true,\"u\":null}"
+}

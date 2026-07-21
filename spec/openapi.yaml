@@ -1,0 +1,432 @@
+openapi: 3.0.3
+info:
+  title: Anylink Control UI API
+  version: "1.0.0"
+  description: |
+    Machine-readable contract for design §18.5 and §35.
+    Mutation endpoints declare Idempotency-Key, If-Match, 202 Operation, and unified errors (§41.3).
+    Request bodies include only fields documented in the design; undocumented fields must not be invented.
+servers:
+  - url: /ui/api
+paths:
+  /login:
+    post:
+      operationId: login
+      summary: Administrator login
+      responses:
+        "200":
+          description: Session established
+        "401":
+          $ref: "#/components/responses/Error"
+  /logout:
+    post:
+      operationId: logout
+      summary: End session
+      responses:
+        "204":
+          description: Logged out
+  /topology:
+    get:
+      operationId: getTopology
+      summary: Network topology snapshot
+      responses:
+        "200":
+          description: Topology
+        "401":
+          $ref: "#/components/responses/Error"
+  /nodes/{id}:
+    get:
+      operationId: getNode
+      parameters:
+        - $ref: "#/components/parameters/NodeID"
+      responses:
+        "200":
+          description: Node detail
+        "404":
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: renameNode
+      summary: Rename node UI metadata only (no Epoch)
+      parameters:
+        - $ref: "#/components/parameters/NodeID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [base_snapshot_revision, name]
+              properties:
+                base_snapshot_revision: { type: integer, minimum: 0 }
+                name: { type: string, minLength: 1 }
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /links/{id}:
+    get:
+      operationId: getLink
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        "200":
+          description: Link detail
+    patch:
+      operationId: updateLinkEndpoint
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [base_snapshot_revision]
+              properties:
+                base_snapshot_revision: { type: integer, minimum: 0 }
+                listener_endpoint_host: { type: string }
+                listener_wg_endpoint_port: { type: integer, minimum: 1, maximum: 65535 }
+                listener_mgmt_endpoint_port: { type: integer, minimum: 1, maximum: 65535 }
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteLink
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /policies:
+    get:
+      operationId: listPolicies
+      responses:
+        "200":
+          description: Policy list
+    post:
+      operationId: createPolicy
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePolicyRequest"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "400":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+  /policies/{id}:
+    delete:
+      operationId: deletePolicy
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /operations/{id}:
+    get:
+      operationId: getOperation
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Operation status
+        "404":
+          $ref: "#/components/responses/Error"
+  /epochs/{epoch}:
+    get:
+      operationId: getEpoch
+      parameters:
+        - name: epoch
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Epoch detail
+  /path-preview:
+    post:
+      operationId: pathPreview
+      summary: Preview paths using shared resolver (no duplicate routing logic in UI)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "200":
+          description: Path preview result
+  /tokens:
+    post:
+      operationId: createJoinToken
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateJoinTokenRequest"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /links:
+    post:
+      operationId: createSecondaryLink
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateLinkRequest"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /nodes/{id}/delete:
+    post:
+      operationId: deleteNode
+      parameters:
+        - $ref: "#/components/parameters/NodeID"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [base_snapshot_revision]
+              properties:
+                base_snapshot_revision: { type: integer, minimum: 0 }
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /releases/{version}/approve:
+    post:
+      operationId: approveRelease
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /releases/{version}/push:
+    post:
+      operationId: pushRelease
+      parameters:
+        - name: version
+          in: path
+          required: true
+          schema: { type: string }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /network/uninstall:
+    post:
+      operationId: fullUninstall
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+  /participants/{epoch}/{node}/abandon:
+    post:
+      operationId: abandonParticipant
+      parameters:
+        - name: epoch
+          in: path
+          required: true
+          schema: { type: integer, minimum: 0 }
+        - name: node
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/IfMatch"
+        - $ref: "#/components/parameters/CSRFToken"
+      responses:
+        "202":
+          $ref: "#/components/responses/AcceptedOperation"
+        "409":
+          $ref: "#/components/responses/Error"
+
+components:
+  parameters:
+    NodeID:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: Must equal snapshot-<revision> and match body base_snapshot_revision (§35.1)
+      schema: { type: string, pattern: '^snapshot-[0-9]+$' }
+    CSRFToken:
+      name: X-CSRF-Token
+      in: header
+      required: true
+      schema: { type: string, minLength: 1 }
+  schemas:
+    Error:
+      type: object
+      additionalProperties: false
+      required: [error, message, details, request_id]
+      properties:
+        error: { type: string }
+        message: { type: string }
+        details: { type: object }
+        request_id: { type: string, format: uuid }
+    AcceptedOperation:
+      type: object
+      additionalProperties: false
+      required: [operation_id, state, base_snapshot_revision]
+      properties:
+        operation_id: { type: string, format: uuid }
+        state: { type: string }
+        base_snapshot_revision: { type: integer, minimum: 0 }
+    CreateJoinTokenRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - base_snapshot_revision
+        - listener_node_id
+        - node_name
+        - listener_endpoint_host
+        - listener_wg_endpoint_port
+        - listener_mgmt_endpoint_port
+        - claim_ttl_seconds
+      properties:
+        base_snapshot_revision: { type: integer, minimum: 0 }
+        listener_node_id: { type: integer, minimum: 1 }
+        node_name: { type: string, minLength: 1 }
+        listener_endpoint_host: { type: string, minLength: 1 }
+        listener_wg_endpoint_port: { type: integer, minimum: 1, maximum: 65535 }
+        listener_mgmt_endpoint_port: { type: integer, minimum: 1, maximum: 65535 }
+        claim_ttl_seconds: { type: integer, minimum: 1 }
+    CreateLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - base_snapshot_revision
+        - listener_node_id
+        - initiator_node_id
+        - listener_endpoint_host
+        - listener_wg_endpoint_port
+      properties:
+        base_snapshot_revision: { type: integer, minimum: 0 }
+        listener_node_id: { type: integer, minimum: 1 }
+        initiator_node_id: { type: integer, minimum: 1 }
+        listener_endpoint_host: { type: string, minLength: 1 }
+        listener_wg_endpoint_port: { type: integer, minimum: 1, maximum: 65535 }
+    CreatePolicyRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - base_snapshot_revision
+        - anchor_node_id
+        - source_mode
+        - source_node_id
+        - dst_prefix
+        - via_link_id
+      properties:
+        base_snapshot_revision: { type: integer, minimum: 0 }
+        anchor_node_id: { type: integer, minimum: 1 }
+        source_mode: { type: string, enum: [exact, subtree] }
+        source_node_id: { type: integer, minimum: 1 }
+        dst_prefix: { type: string }
+        via_link_id: { type: integer, minimum: 1 }
+  responses:
+    Error:
+      description: Unified error model (§18.6)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AcceptedOperation:
+      description: Async operation accepted (§18.4)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AcceptedOperation"
