@@ -44,12 +44,12 @@ type modelNode = uint64
 type Engine struct {
 	mu sync.Mutex
 
-	Epoch            uint64
-	State            State
-	ActivationOrder  []modelNode
-	RollbackOrder    []modelNode
-	CurrentIndex     int
-	Participants     map[modelNode]*Participant
+	Epoch           uint64
+	State           State
+	ActivationOrder []modelNode
+	RollbackOrder   []modelNode
+	CurrentIndex    int
+	Participants    map[modelNode]*Participant
 
 	// InjectFailAfter names the step that should fail once: prepare_fsync, activate_journal, etc.
 	InjectFailAfter string

@@ -13,22 +13,22 @@ const MaxFrameSize = 1 << 20 // 1 MiB hard limit (§8.4)
 type Type byte
 
 const (
-	TypeHello          Type = 1
-	TypePing           Type = 2
-	TypePong           Type = 3
-	TypeDownEnvelope   Type = 4
-	TypeUpEnvelope     Type = 5
-	TypeUpAck          Type = 6
-	TypeUpNack         Type = 7
-	TypeProtocolError  Type = 8
+	TypeHello         Type = 1
+	TypePing          Type = 2
+	TypePong          Type = 3
+	TypeDownEnvelope  Type = 4
+	TypeUpEnvelope    Type = 5
+	TypeUpAck         Type = 6
+	TypeUpNack        Type = 7
+	TypeProtocolError Type = 8
 )
 
 var (
-	ErrTooLarge     = errors.New("frame: exceeds 1MiB limit")
-	ErrZeroLength   = errors.New("frame: length 0 illegal")
-	ErrUnknownType  = errors.New("frame: unknown type")
-	ErrTruncated    = errors.New("frame: truncated")
-	ErrShortBuffer  = errors.New("frame: short buffer")
+	ErrTooLarge    = errors.New("frame: exceeds 1MiB limit")
+	ErrZeroLength  = errors.New("frame: length 0 illegal")
+	ErrUnknownType = errors.New("frame: unknown type")
+	ErrTruncated   = errors.New("frame: truncated")
+	ErrShortBuffer = errors.New("frame: short buffer")
 )
 
 // Frame is type byte + JSON body (canonical at rest for signed envelopes).

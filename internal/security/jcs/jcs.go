@@ -17,11 +17,11 @@ import (
 )
 
 var (
-	ErrDuplicateKey     = errors.New("jcs: duplicate object key")
-	ErrInvalidJSON      = errors.New("jcs: invalid JSON")
-	ErrUnsafeInteger    = errors.New("jcs: integer outside safe range")
-	ErrNonUTF8          = errors.New("jcs: non-UTF-8 input")
-	ErrUnexpectedToken  = errors.New("jcs: unexpected token")
+	ErrDuplicateKey    = errors.New("jcs: duplicate object key")
+	ErrInvalidJSON     = errors.New("jcs: invalid JSON")
+	ErrUnsafeInteger   = errors.New("jcs: integer outside safe range")
+	ErrNonUTF8         = errors.New("jcs: non-UTF-8 input")
+	ErrUnexpectedToken = errors.New("jcs: unexpected token")
 )
 
 // MaxSafeInteger is 2^53 - 1 (IEEE-754 binary64 exact integer limit).

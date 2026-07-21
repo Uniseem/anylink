@@ -13,12 +13,12 @@ import (
 )
 
 type sigGolden struct {
-	Name              string          `json:"name"`
-	SeedB64URL        string          `json:"seed_b64url"`
-	PublicKeyB64URL   string          `json:"public_key_b64url"`
-	Input             json.RawMessage `json:"input"`
-	Canonical         string          `json:"canonical"`
-	SignatureB64URL   string          `json:"signature_b64url"`
+	Name            string          `json:"name"`
+	SeedB64URL      string          `json:"seed_b64url"`
+	PublicKeyB64URL string          `json:"public_key_b64url"`
+	Input           json.RawMessage `json:"input"`
+	Canonical       string          `json:"canonical"`
+	SignatureB64URL string          `json:"signature_b64url"`
 }
 
 func TestGoldenSignatures(t *testing.T) {

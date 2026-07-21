@@ -7,12 +7,12 @@ import (
 )
 
 var (
-	ErrBadPath        = errors.New("relay: bad path")
-	ErrNotOnPath      = errors.New("relay: self not on path")
-	ErrPathDuplicate  = errors.New("relay: path node duplicate")
-	ErrWrongPrevHop   = errors.New("relay: TLS prev hop mismatch")
-	ErrWrongNextHop   = errors.New("relay: next hop not authorized child")
-	ErrWrongFirstHop  = errors.New("relay: first-hop child mismatch")
+	ErrBadPath         = errors.New("relay: bad path")
+	ErrNotOnPath       = errors.New("relay: self not on path")
+	ErrPathDuplicate   = errors.New("relay: path node duplicate")
+	ErrWrongPrevHop    = errors.New("relay: TLS prev hop mismatch")
+	ErrWrongNextHop    = errors.New("relay: next hop not authorized child")
+	ErrWrongFirstHop   = errors.New("relay: first-hop child mismatch")
 	ErrUnauthorizedSrc = errors.New("relay: unauthorized upstream source")
 )
 
@@ -68,11 +68,11 @@ type UpstreamAuth struct {
 
 // UpContext validates an uplink path at a relay (§8.6.1).
 type UpContext struct {
-	ControllerID uint64
-	SelfID       uint64
+	ControllerID  uint64
+	SelfID        uint64
 	ControlParent uint64
-	TLSChildID   uint64 // immediate TLS child that delivered the frame
-	Auth         map[uint64]UpstreamAuth // by src_node_id
+	TLSChildID    uint64                  // immediate TLS child that delivered the frame
+	Auth          map[uint64]UpstreamAuth // by src_node_id
 }
 
 // ValidateUpPath implements §8.6.1 (signature verified separately).
@@ -109,9 +109,6 @@ func ValidateUpPath(srcNodeID uint64, path []uint64, ctx UpContext) error {
 	}
 	if path[idx-1] != ctx.TLSChildID {
 		return ErrWrongPrevHop
-	}
-	if path[idx-1] != auth.FirstHopChildID && idx == 1 {
-		// first hop after source must equal authorized first-hop child when self is that child
 	}
 	// §8.6.1.5: TLS child == path prev == authorized first-hop when self is the first relay
 	if idx == 1 && ctx.TLSChildID != auth.FirstHopChildID {

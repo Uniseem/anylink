@@ -108,7 +108,7 @@ func TestBackpressureDropNewest(t *testing.T) {
 
 	okCount := 0
 	for i := 0; i < 5; i++ {
-		n, err := m.Write([][]byte{[]byte{byte(i)}}, 0)
+		n, err := m.Write([][]byte{{byte(i)}}, 0)
 		if err != nil || n != 1 {
 			t.Fatalf("write %v", err)
 		}

@@ -20,6 +20,16 @@ type bindPlatform struct {
 	dup6     int
 }
 
+func (b *AnylinkBind) emitUnderlay(e UnderlayError) {
+	select {
+	case b.underlay <- e:
+	default:
+		b.mu.Lock()
+		b.drops++
+		b.mu.Unlock()
+	}
+}
+
 // NewDefault builds AnylinkBind around a Linux Bind that implements PeekLookAtSocketFd.
 //
 // Pinned golang.zx2c4.com/wireguard only ships PeekLookAtSocketFd under the android

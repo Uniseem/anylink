@@ -18,7 +18,7 @@ func TestALPNSelection(t *testing.T) {
 	if err != nil || auth != tls.RequireAndVerifyClientCert || len(protos) != 1 || protos[0] != tlsmux.ALPNCtl {
 		t.Fatalf("%v %v %v", protos, auth, err)
 	}
-	protos, auth, err = tlsmux.SelectForTest(c, []string{tlsmux.ALPNH2})
+	_, auth, err = tlsmux.SelectForTest(c, []string{tlsmux.ALPNH2})
 	if err != nil || auth != tls.NoClientCert {
 		t.Fatal(err)
 	}

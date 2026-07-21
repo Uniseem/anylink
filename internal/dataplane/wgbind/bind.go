@@ -76,16 +76,6 @@ func (b *AnylinkBind) UnderlayDrops() uint64 {
 	return b.drops
 }
 
-func (b *AnylinkBind) emitUnderlay(e UnderlayError) {
-	select {
-	case b.underlay <- e:
-	default:
-		b.mu.Lock()
-		b.drops++
-		b.mu.Unlock()
-	}
-}
-
 func (b *AnylinkBind) SetMark(mark uint32) error {
 	return b.inner.SetMark(mark)
 }

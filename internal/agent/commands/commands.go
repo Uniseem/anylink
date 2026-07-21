@@ -13,11 +13,11 @@ import (
 type State string
 
 const (
-	StateReceived         State = "received"
-	StateExecuting        State = "executing"
-	StateSucceeded        State = "succeeded"
-	StateFailedRetryable  State = "failed_retryable"
-	StateFailedFinal      State = "failed_final"
+	StateReceived        State = "received"
+	StateExecuting       State = "executing"
+	StateSucceeded       State = "succeeded"
+	StateFailedRetryable State = "failed_retryable"
+	StateFailedFinal     State = "failed_final"
 )
 
 // Record is one command_records row.

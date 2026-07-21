@@ -34,10 +34,10 @@ type RouteDecision struct {
 }
 
 const (
-	MatchLocal          = "local"
-	MatchExactPolicy    = "exact_policy"
-	MatchSubtree        = "subtree"
-	MatchDefaultParent  = "default_parent"
+	MatchLocal         = "local"
+	MatchExactPolicy   = "exact_policy"
+	MatchSubtree       = "subtree"
+	MatchDefaultParent = "default_parent"
 )
 
 // ExactRoute is one compiled (src,dst) -> link entry.
@@ -294,4 +294,3 @@ var (
 	_ LinkGraph   = (*SnapshotRuntime)(nil)
 	_ LinkGraph   = (*MixedRuntimeView)(nil)
 )
-

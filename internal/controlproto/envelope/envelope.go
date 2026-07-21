@@ -19,41 +19,41 @@ var (
 
 // Down is a downlink signed command envelope (§8.5).
 type Down struct {
-	V            int            `json:"v"`
-	NetworkID    string         `json:"network_id"`
-	CommandID    string         `json:"command_id"`
-	OperationID  string         `json:"operation_id"`
-	Type         string         `json:"type"`
-	Path         []uint64       `json:"path"`
-	Epoch        uint64         `json:"epoch"`
-	IssuedAt     int64          `json:"issued_at"`
-	ExpiresAt    int64          `json:"expires_at"`
-	Payload      map[string]any `json:"payload"`
-	Signature    string         `json:"signature"`
+	V           int            `json:"v"`
+	NetworkID   string         `json:"network_id"`
+	CommandID   string         `json:"command_id"`
+	OperationID string         `json:"operation_id"`
+	Type        string         `json:"type"`
+	Path        []uint64       `json:"path"`
+	Epoch       uint64         `json:"epoch"`
+	IssuedAt    int64          `json:"issued_at"`
+	ExpiresAt   int64          `json:"expires_at"`
+	Payload     map[string]any `json:"payload"`
+	Signature   string         `json:"signature"`
 }
 
 // Up is a reliable uplink envelope (§8.8.1).
 type Up struct {
-	V          int            `json:"v"`
-	NetworkID  string         `json:"network_id"`
-	MsgType    string         `json:"msg_type"`
-	SrcNodeID  uint64         `json:"src_node_id"`
-	Path       []uint64       `json:"path"`
-	Seq        uint64         `json:"seq"`
-	Payload    map[string]any `json:"payload"`
-	Signature  string         `json:"signature"`
+	V         int            `json:"v"`
+	NetworkID string         `json:"network_id"`
+	MsgType   string         `json:"msg_type"`
+	SrcNodeID uint64         `json:"src_node_id"`
+	Path      []uint64       `json:"path"`
+	Seq       uint64         `json:"seq"`
+	Payload   map[string]any `json:"payload"`
+	Signature string         `json:"signature"`
 }
 
 // UpAck is a controller-signed ACK (§8.8.2).
 type UpAck struct {
-	V             int    `json:"v"`
-	NetworkID     string `json:"network_id"`
-	Type          string `json:"type"`
-	TargetNodeID  uint64 `json:"target_node_id"`
-	Seq           uint64 `json:"seq"`
-	EnvelopeHash  string `json:"envelope_hash"`
-	ResultCode    string `json:"result_code"`
-	Signature     string `json:"signature"`
+	V            int    `json:"v"`
+	NetworkID    string `json:"network_id"`
+	Type         string `json:"type"`
+	TargetNodeID uint64 `json:"target_node_id"`
+	Seq          uint64 `json:"seq"`
+	EnvelopeHash string `json:"envelope_hash"`
+	ResultCode   string `json:"result_code"`
+	Signature    string `json:"signature"`
 }
 
 // UpNack rejects a gap (§8.8.1).

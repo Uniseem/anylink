@@ -8,10 +8,10 @@ import (
 )
 
 const (
-	ALPNCtl     = "anylink-ctl/1"
-	ALPNAsset   = "anylink-asset/1"
-	ALPNH2      = "h2"
-	ALPNHTTP11  = "http/1.1"
+	ALPNCtl    = "anylink-ctl/1"
+	ALPNAsset  = "anylink-asset/1"
+	ALPNH2     = "h2"
+	ALPNHTTP11 = "http/1.1"
 )
 
 var ErrNoALPNMatch = errors.New("tlsmux: no matching ALPN")

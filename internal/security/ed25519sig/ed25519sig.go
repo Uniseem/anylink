@@ -8,9 +8,9 @@ import (
 )
 
 var (
-	ErrInvalidKey     = errors.New("ed25519sig: invalid key size")
-	ErrVerifyFailed   = errors.New("ed25519sig: signature verification failed")
-	ErrEmptyMessage   = errors.New("ed25519sig: empty message")
+	ErrInvalidKey   = errors.New("ed25519sig: invalid key size")
+	ErrVerifyFailed = errors.New("ed25519sig: signature verification failed")
+	ErrEmptyMessage = errors.New("ed25519sig: empty message")
 )
 
 // Sign returns an Ed25519 signature over message (typically JCS bytes).

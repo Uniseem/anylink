@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"golang.zx2c4.com/wireguard/conn"
+
 	"anylink/internal/dataplane/forwarder"
 	"anylink/internal/dataplane/linkprobe"
 	"anylink/internal/dataplane/memtun"
 	"anylink/internal/dataplane/packet"
 	"anylink/internal/dataplane/wgdevice"
-	"golang.zx2c4.com/wireguard/conn"
 )
 
 type spikeNode struct {

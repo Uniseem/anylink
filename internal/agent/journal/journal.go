@@ -23,30 +23,30 @@ const (
 
 // Transaction is the on-disk transaction.json body (§15.3).
 type Transaction struct {
-	SchemaVersion    int    `json:"schema_version"`
-	NetworkID        string `json:"network_id"`
-	NodeID           uint64 `json:"node_id"`
-	Epoch            uint64 `json:"epoch"`
-	Phase            Phase  `json:"phase"`
-	OldVersion       uint64 `json:"old_version"`
-	NewVersion       uint64 `json:"new_version"`
-	OldArtifactHash  string `json:"old_artifact_hash"`
-	NewArtifactHash  string `json:"new_artifact_hash"`
-	OldSemanticHash  string `json:"old_semantic_hash"`
-	NewSemanticHash  string `json:"new_semantic_hash"`
-	TransitionHash   string `json:"transition_hash"`
-	LastCommandID    string `json:"last_command_id"`
+	SchemaVersion   int    `json:"schema_version"`
+	NetworkID       string `json:"network_id"`
+	NodeID          uint64 `json:"node_id"`
+	Epoch           uint64 `json:"epoch"`
+	Phase           Phase  `json:"phase"`
+	OldVersion      uint64 `json:"old_version"`
+	NewVersion      uint64 `json:"new_version"`
+	OldArtifactHash string `json:"old_artifact_hash"`
+	NewArtifactHash string `json:"new_artifact_hash"`
+	OldSemanticHash string `json:"old_semantic_hash"`
+	NewSemanticHash string `json:"new_semantic_hash"`
+	TransitionHash  string `json:"transition_hash"`
+	LastCommandID   string `json:"last_command_id"`
 }
 
 // RecoveryAction tells the Agent what to load after crash (§15.4).
 type RecoveryAction struct {
-	Phase            Phase
-	LoadActiveRef    bool
-	LoadOldConfig    bool
-	LoadNewConfig    bool
-	LoadTransition   bool
-	WaitController   bool
-	ContinueCleanup  bool
+	Phase           Phase
+	LoadActiveRef   bool
+	LoadOldConfig   bool
+	LoadNewConfig   bool
+	LoadTransition  bool
+	WaitController  bool
+	ContinueCleanup bool
 }
 
 // Store manages config/transaction.json under an Agent state directory.

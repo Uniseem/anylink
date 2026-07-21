@@ -219,11 +219,12 @@ func ExpandPolicies(c Candidate) (map[model.NodeID][]ExactRoute, error) {
 	best := map[key]expandedRoute{}
 	for _, p := range c.Policies {
 		var sources []model.NodeID
-		if p.SourceMode == "exact" {
+		switch p.SourceMode {
+		case "exact":
 			sources = []model.NodeID{p.SourceNodeID}
-		} else if p.SourceMode == "subtree" {
+		case "subtree":
 			sources = subtreeOf(p.SourceNodeID)
-		} else {
+		default:
 			return nil, fmt.Errorf("compiler: bad source_mode")
 		}
 		dsts := nodesInPrefix(p.DstPrefix)

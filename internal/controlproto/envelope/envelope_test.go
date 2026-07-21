@@ -41,7 +41,7 @@ func TestUpAckNack(t *testing.T) {
 	}
 	pub := priv.Public().(ed25519.PublicKey)
 	ackRaw, err := envelope.SignUpAck(priv, &envelope.UpAck{
-		NetworkID: "11111111-1111-1111-1111-111111111111",
+		NetworkID:    "11111111-1111-1111-1111-111111111111",
 		TargetNodeID: 7, Seq: 3, EnvelopeHash: "sha256:ab", ResultCode: "accepted",
 	})
 	if err != nil {
@@ -51,7 +51,7 @@ func TestUpAckNack(t *testing.T) {
 		t.Fatal(err)
 	}
 	nackRaw, err := envelope.SignUpNack(priv, &envelope.UpNack{
-		NetworkID: "11111111-1111-1111-1111-111111111111",
+		NetworkID:    "11111111-1111-1111-1111-111111111111",
 		TargetNodeID: 7, ExpectedSeq: 2,
 	})
 	if err != nil {

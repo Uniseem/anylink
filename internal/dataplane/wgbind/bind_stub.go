@@ -12,10 +12,20 @@ func NewDefault() (*AnylinkBind, error) {
 }
 
 func (b *AnylinkBind) Open(port uint16) ([]conn.ReceiveFunc, uint16, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	_ = b.plat
+	if b.opened {
+		return nil, 0, ErrUnsupportedPlatform
+	}
+	b.opened = true
 	return nil, 0, ErrUnsupportedPlatform
 }
 
 func (b *AnylinkBind) Close() error {
+	b.mu.Lock()
+	b.closed = true
+	b.mu.Unlock()
 	return b.inner.Close()
 }
 

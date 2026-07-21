@@ -74,13 +74,13 @@ func TestMalformedCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"too_short.bin":           packet.CodePacketTooShort,
-		"bad_version.bin":         packet.CodeInvalidIPv4Version,
-		"bad_ihl.bin":             packet.CodeInvalidIHL,
-		"bad_total_length.bin":    packet.CodeInvalidTotalLength,
-		"bad_checksum.bin":        packet.CodeInvalidChecksum,
-		"fragment_mf.bin":         packet.CodeUnsupportedFragment,
-		"fragment_offset.bin":     packet.CodeUnsupportedFragment,
+		"too_short.bin":        packet.CodePacketTooShort,
+		"bad_version.bin":      packet.CodeInvalidIPv4Version,
+		"bad_ihl.bin":          packet.CodeInvalidIHL,
+		"bad_total_length.bin": packet.CodeInvalidTotalLength,
+		"bad_checksum.bin":     packet.CodeInvalidChecksum,
+		"fragment_mf.bin":      packet.CodeUnsupportedFragment,
+		"fragment_offset.bin":  packet.CodeUnsupportedFragment,
 	}
 	for _, ent := range ents {
 		if ent.IsDir() {

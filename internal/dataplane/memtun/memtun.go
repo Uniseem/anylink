@@ -13,20 +13,20 @@ import (
 
 // Default queue capacities (§31.2).
 const (
-	DefaultOSTunToForwarder  = 1024
-	DefaultWGTunToForwarder  = 1024
-	DefaultForwarderToWG     = 1024
-	DefaultICMPGeneration    = 256
-	DefaultBatchSize         = 128
-	DefaultName              = "anylink-memtun"
+	DefaultOSTunToForwarder = 1024
+	DefaultWGTunToForwarder = 1024
+	DefaultForwarderToWG    = 1024
+	DefaultICMPGeneration   = 256
+	DefaultBatchSize        = 128
+	DefaultName             = "anylink-memtun"
 )
 
 // QueueStats holds independent counters for one queue (§31.2).
 type QueueStats struct {
-	Enqueued  atomic.Uint64
-	Dequeued  atomic.Uint64
-	Dropped   atomic.Uint64
-	Warnings  atomic.Uint64
+	Enqueued atomic.Uint64
+	Dequeued atomic.Uint64
+	Dropped  atomic.Uint64
+	Warnings atomic.Uint64
 }
 
 // PacketQueue is a bounded packet queue that drops newest when full (§31.2).

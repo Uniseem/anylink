@@ -13,11 +13,11 @@ import (
 type nopBind struct{}
 
 func (nopBind) Open(uint16) ([]conn.ReceiveFunc, uint16, error) { return nil, 0, nil }
-func (nopBind) Close() error                                   { return nil }
-func (nopBind) SetMark(uint32) error                           { return nil }
-func (nopBind) Send([][]byte, conn.Endpoint) error             { return nil }
-func (nopBind) ParseEndpoint(string) (conn.Endpoint, error)    { return nil, errors.New("x") }
-func (nopBind) BatchSize() int                                 { return 1 }
+func (nopBind) Close() error                                    { return nil }
+func (nopBind) SetMark(uint32) error                            { return nil }
+func (nopBind) Send([][]byte, conn.Endpoint) error              { return nil }
+func (nopBind) ParseEndpoint(string) (conn.Endpoint, error)     { return nil, errors.New("x") }
+func (nopBind) BatchSize() int                                  { return 1 }
 
 func TestRejectInnerWithoutPeek(t *testing.T) {
 	_, err := wgbind.New(nopBind{})

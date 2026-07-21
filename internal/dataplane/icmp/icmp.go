@@ -15,17 +15,17 @@ const (
 	CodeHostUnreach = 1
 	CodeFragNeeded  = 4
 
-	TypeTimeExceeded   = 11
-	CodeTTLExceeded    = 0
+	TypeTimeExceeded = 11
+	CodeTTLExceeded  = 0
 )
 
 // Message is a fully formed IPv4+ICMP error packet ready to be routed via the FIB.
 type Message struct {
-	Type     uint8
-	Code     uint8
-	Raw      []byte // complete IPv4 datagram
-	Src      netip.Addr
-	Dst      netip.Addr
+	Type       uint8
+	Code       uint8
+	Raw        []byte // complete IPv4 datagram
+	Src        netip.Addr
+	Dst        netip.Addr
 	NextHopMTU uint16 // only set for Frag Needed; else 0
 }
 
@@ -68,7 +68,7 @@ func isICMPError(orig *packet.IPv4Packet) bool {
 	t := orig.Payload[0]
 	// ICMP error types that must not generate further ICMP errors.
 	switch t {
-	case TypeDestUnreach, TypeTimeExceeded, 12 /* Parameter Problem */, 4 /* Source Quench */:
+	case TypeDestUnreach, TypeTimeExceeded, 12 /* Parameter Problem */, 4 /* Source Quench */ :
 		return true
 	default:
 		return false

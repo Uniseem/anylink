@@ -19,19 +19,19 @@ const (
 )
 
 var (
-	ErrBadMagic   = errors.New("linkprobe: bad magic")
-	ErrBadKind    = errors.New("linkprobe: bad kind")
-	ErrTruncated  = errors.New("linkprobe: truncated")
-	ErrBadLength  = errors.New("linkprobe: bad length")
+	ErrBadMagic  = errors.New("linkprobe: bad magic")
+	ErrBadKind   = errors.New("linkprobe: bad kind")
+	ErrTruncated = errors.New("linkprobe: truncated")
+	ErrBadLength = errors.New("linkprobe: bad length")
 )
 
 // Probe is a decoded LinkProbe payload (without the IPv4 outer header).
 type Probe struct {
-	Kind      uint8
-	ProbeID   [16]byte
-	LinkID    uint64
+	Kind       uint8
+	ProbeID    [16]byte
+	LinkID     uint64
 	PayloadLen uint16
-	Padding   []byte
+	Padding    []byte
 }
 
 // BuildOuter constructs a complete IPv4 datagram carrying a LinkProbe.

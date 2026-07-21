@@ -15,16 +15,16 @@ import (
 
 // ActiveSnapshot is the committed global formal state (§13.1).
 type ActiveSnapshot struct {
-	Revision      uint64            `json:"revision"`
-	NetworkID     string            `json:"network_id"`
-	OverlayCIDR   string            `json:"overlay_cidr"`
-	TransportCIDR string            `json:"transport_cidr"`
-	OverlayMTU    int               `json:"overlay_mtu"`
-	ControllerID  uint64            `json:"controller_node_id"`
-	Nodes         []NodeRef         `json:"nodes"`
-	Links         []LinkRef         `json:"links"`
-	Policies      []PolicyRef       `json:"policies"`
-	Hash          string            `json:"hash"`
+	Revision      uint64      `json:"revision"`
+	NetworkID     string      `json:"network_id"`
+	OverlayCIDR   string      `json:"overlay_cidr"`
+	TransportCIDR string      `json:"transport_cidr"`
+	OverlayMTU    int         `json:"overlay_mtu"`
+	ControllerID  uint64      `json:"controller_node_id"`
+	Nodes         []NodeRef   `json:"nodes"`
+	Links         []LinkRef   `json:"links"`
+	Policies      []PolicyRef `json:"policies"`
+	Hash          string      `json:"hash"`
 }
 
 type NodeRef struct {
@@ -203,7 +203,7 @@ func ValidateDatabaseInvariants(tx *sql.Tx) error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var id uint64
 		var parent, link sql.NullInt64

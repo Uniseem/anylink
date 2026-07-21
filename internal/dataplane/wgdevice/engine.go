@@ -4,9 +4,10 @@ import (
 	"fmt"
 	"strings"
 
-	"anylink/internal/dataplane/memtun"
 	"golang.zx2c4.com/wireguard/conn"
 	"golang.zx2c4.com/wireguard/device"
+
+	"anylink/internal/dataplane/memtun"
 )
 
 // Engine owns one wireguard-go Device, its MemTUN, and Bind (§40.5 / §31.5).

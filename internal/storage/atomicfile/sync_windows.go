@@ -9,7 +9,7 @@ func syncDir(dir string) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	// Directory Sync is not uniformly supported on Windows; file Sync + rename
 	// already ran. Treat directory Sync failure as best-effort after rename.
 	_ = f.Sync()

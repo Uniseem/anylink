@@ -15,12 +15,12 @@ const NotImplemented = "not_implemented"
 func Run(binary string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-version" || args[0] == "version") {
 		if err := buildinfo.WriteVersion(stdout, binary); err != nil {
-			fmt.Fprintln(stderr, err.Error())
+			_, _ = fmt.Fprintln(stderr, err.Error())
 			return 1
 		}
 		return 0
 	}
-	fmt.Fprintln(stderr, NotImplemented)
+	_, _ = fmt.Fprintln(stderr, NotImplemented)
 	return 1
 }
 

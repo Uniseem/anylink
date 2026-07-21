@@ -11,15 +11,15 @@ import (
 
 // Stable error codes (§31.3).
 const (
-	CodePacketTooShort             = "packet_too_short"
-	CodeInvalidIPv4Version         = "invalid_ipv4_version"
-	CodeInvalidIHL                 = "invalid_ihl"
-	CodeInvalidTotalLength         = "invalid_total_length"
-	CodeInvalidChecksum            = "invalid_checksum"
-	CodeUnsupportedFragment        = "unsupported_fragment"
-	CodeUnsupportedProtocol        = "unsupported_protocol"
-	CodeInvalidOverlaySource       = "invalid_overlay_source"
-	CodeInvalidOverlayDestination  = "invalid_overlay_destination"
+	CodePacketTooShort            = "packet_too_short"
+	CodeInvalidIPv4Version        = "invalid_ipv4_version"
+	CodeInvalidIHL                = "invalid_ihl"
+	CodeInvalidTotalLength        = "invalid_total_length"
+	CodeInvalidChecksum           = "invalid_checksum"
+	CodeUnsupportedFragment       = "unsupported_fragment"
+	CodeUnsupportedProtocol       = "unsupported_protocol"
+	CodeInvalidOverlaySource      = "invalid_overlay_source"
+	CodeInvalidOverlayDestination = "invalid_overlay_destination"
 )
 
 // Error is a stable, comparable parser / validation error.
@@ -61,11 +61,11 @@ const (
 )
 
 const (
-	ihlMin             = 5
-	headerMinBytes     = 20
-	flagMF             = 0x2000
-	flagDF             = 0x4000
-	fragOffsetMask     = 0x1FFF
+	ihlMin         = 5
+	headerMinBytes = 20
+	flagMF         = 0x2000
+	flagDF         = 0x4000
+	fragOffsetMask = 0x1FFF
 )
 
 // ParseIPv4 validates and parses a single IPv4 packet.

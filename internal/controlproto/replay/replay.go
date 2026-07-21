@@ -4,8 +4,8 @@ package replay
 import "errors"
 
 var (
-	ErrStale   = errors.New("replay: stale seq")
-	ErrGap     = errors.New("replay: seq gap")
+	ErrStale        = errors.New("replay: stale seq")
+	ErrGap          = errors.New("replay: seq gap")
 	ErrHashMismatch = errors.New("replay: same seq different hash")
 )
 

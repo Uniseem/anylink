@@ -1,23 +1,39 @@
+version: "2"
+
 run:
-  timeout: 5m
   tests: true
 
 linters:
+  default: none
   enable:
     - errcheck
     - govet
     - ineffassign
     - staticcheck
     - unused
+    - misspell
+  settings:
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+  exclusions:
+    generated: lax
+    rules:
+      # Test cleanup / Close defer patterns: ignore errcheck on Close in tests.
+      - path: _test\.go
+        linters:
+          - errcheck
+      - path: sync_windows\.go
+        linters:
+          - errcheck
+
+formatters:
+  enable:
     - gofmt
     - goimports
-    - misspell
-
-linters-settings:
-  govet:
-    enable-all: true
-  goimports:
-    local-prefixes: anylink
-
-issues:
-  exclude-use-default: false
+  settings:
+    goimports:
+      local-prefixes:
+        - anylink

@@ -95,7 +95,7 @@ func ParseUAPIGet(s string) DeviceView {
 		case "listen_port":
 			flush()
 			var p uint16
-			fmt.Sscanf(v, "%d", &p)
+			_, _ = fmt.Sscanf(v, "%d", &p)
 			d.ListenPort = p
 		case "public_key":
 			flush()
@@ -111,7 +111,7 @@ func ParseUAPIGet(s string) DeviceView {
 		case "persistent_keepalive_interval":
 			if cur != nil {
 				var p uint16
-				fmt.Sscanf(v, "%d", &p)
+				_, _ = fmt.Sscanf(v, "%d", &p)
 				cur.PersistentKeepaliveSecs = p
 			}
 		}
@@ -144,11 +144,7 @@ func VerifyPeers(want DeviceSpec, got DeviceView) error {
 		if !found {
 			return fmt.Errorf("peer %s allowed_ip missing %s in %v", w.PublicKey, w.AllowedIP, g.AllowedIPs)
 		}
-		if w.Endpoint == "" && g.Endpoint != "" {
-			// listener may learn endpoint via roaming; role check: we only require
-			// configured endpoint when initiator set one. Empty want means "no
-			// configured endpoint required".
-		}
+		// Empty want.Endpoint means listener role: learned roaming endpoint is OK.
 		if w.Endpoint != "" && g.Endpoint != "" && !strings.EqualFold(g.Endpoint, w.Endpoint) {
 			// Endpoint may be normalized; soft check contains host.
 			if !strings.Contains(strings.ToLower(g.Endpoint), strings.ToLower(strings.Split(w.Endpoint, ":")[0])) {

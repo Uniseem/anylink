@@ -51,10 +51,11 @@ func TestUpPathFirstHop(t *testing.T) {
 
 func TestForwardRawIdentity(t *testing.T) {
 	b := []byte{1, 2, 3}
-	if &relay.ForwardRaw(b)[0] != &b[0] {
-		// ForwardRaw returns same slice header backing — check equal content at least
-	}
-	if string(relay.ForwardRaw(b)) != string(b) {
+	out := relay.ForwardRaw(b)
+	if string(out) != string(b) {
 		t.Fatal("must forward identical bytes")
+	}
+	if len(out) == 0 || &out[0] != &b[0] {
+		t.Fatal("must forward same backing slice (no re-serialize)")
 	}
 }

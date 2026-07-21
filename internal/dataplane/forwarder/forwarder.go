@@ -32,17 +32,17 @@ type Config struct {
 
 // Counters are drop / forward stats.
 type Counters struct {
-	Forwarded          atomic.Uint64
-	DeliveredLocal     atomic.Uint64
-	DropParse          atomic.Uint64
-	DropNoRoute        atomic.Uint64
-	DropPeer           atomic.Uint64
-	DropMTU            atomic.Uint64
-	DropProto          atomic.Uint64
-	ProbeHandled       atomic.Uint64
-	ICMPHostUnreach    atomic.Uint64
-	ICMPFragNeeded     atomic.Uint64
-	ICMPTimeExceeded   atomic.Uint64
+	Forwarded        atomic.Uint64
+	DeliveredLocal   atomic.Uint64
+	DropParse        atomic.Uint64
+	DropNoRoute      atomic.Uint64
+	DropPeer         atomic.Uint64
+	DropMTU          atomic.Uint64
+	DropProto        atomic.Uint64
+	ProbeHandled     atomic.Uint64
+	ICMPHostUnreach  atomic.Uint64
+	ICMPFragNeeded   atomic.Uint64
+	ICMPTimeExceeded atomic.Uint64
 }
 
 // Forwarder is not concurrency-safe for Config mutation; hot path uses atomic counters only.

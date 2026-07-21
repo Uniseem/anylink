@@ -187,7 +187,7 @@ type Transport interface {
 
 // Sender implements stop-and-wait: only head may be sent; identical bytes on retry.
 type Sender struct {
-	DB   *DB
+	DB    *DB
 	Xport Transport
 }
 

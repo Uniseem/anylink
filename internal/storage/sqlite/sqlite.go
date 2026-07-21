@@ -157,7 +157,7 @@ func (d *DB) ForeignKeyCheck() error {
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	if rows.Next() {
 		var table string
 		var rowid int64
@@ -189,7 +189,7 @@ func RestoreFrom(backupPath, destPath string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer src.Close()
+	defer func() { _ = src.Close() }()
 	dst, err := os.Create(destPath)
 	if err != nil {
 		return nil, err

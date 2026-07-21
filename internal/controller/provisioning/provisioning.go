@@ -17,13 +17,13 @@ import (
 )
 
 var (
-	ErrTicketExpired     = errors.New("provisioning: claim_before exceeded")
-	ErrTicketReplay      = errors.New("provisioning: ticket replay with different keys")
-	ErrBadTicketSig      = errors.New("provisioning: bad ticket signature")
-	ErrReadyBeforePrep   = errors.New("provisioning: Ready before PREPARED")
-	ErrAddressReuse      = errors.New("provisioning: burned address reuse")
-	ErrBadSPKI           = errors.New("provisioning: SPKI pin mismatch")
-	ErrBadHash           = errors.New("provisioning: asset hash mismatch")
+	ErrTicketExpired   = errors.New("provisioning: claim_before exceeded")
+	ErrTicketReplay    = errors.New("provisioning: ticket replay with different keys")
+	ErrBadTicketSig    = errors.New("provisioning: bad ticket signature")
+	ErrReadyBeforePrep = errors.New("provisioning: Ready before PREPARED")
+	ErrAddressReuse    = errors.New("provisioning: burned address reuse")
+	ErrBadSPKI         = errors.New("provisioning: SPKI pin mismatch")
+	ErrBadHash         = errors.New("provisioning: asset hash mismatch")
 )
 
 // Ticket is the signed Join Ticket payload (§11.3).
@@ -147,12 +147,12 @@ func (p *AddressPool) BurnNode(overlay, transport string) {
 
 // Controller is an in-memory Join claim authority for T11 gates.
 type Controller struct {
-	mu        sync.Mutex
-	Pub       ed25519.PublicKey
-	tickets   map[string]*Ticket // jti -> ticket
-	sessions  map[string]*Session
-	Pool      *AddressPool
-	nextNode  uint64
+	mu       sync.Mutex
+	Pub      ed25519.PublicKey
+	tickets  map[string]*Ticket // jti -> ticket
+	sessions map[string]*Session
+	Pool     *AddressPool
+	nextNode uint64
 }
 
 func NewController(pub ed25519.PublicKey) *Controller {

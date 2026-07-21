@@ -17,8 +17,8 @@ func TestTicketClaimIdempotentAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	ticket := &provisioning.Ticket{
-		NetworkID: "11111111-1111-1111-1111-111111111111",
-		JTI:       "22222222-2222-2222-2222-222222222222",
+		NetworkID:  "11111111-1111-1111-1111-111111111111",
+		JTI:        "22222222-2222-2222-2222-222222222222",
 		ListenerID: 1, ListenerEndpointHost: "203.0.113.1",
 		WGEndpointPort: 51820, MgmtEndpointPort: 443,
 		IssuedAt: time.Now().Unix(), ClaimBefore: time.Now().Add(15 * time.Minute).Unix(),

@@ -4,6 +4,7 @@ package wgbind
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/netip"
 	"strconv"
@@ -188,12 +189,12 @@ type stdEndpoint struct {
 	src  netip.Addr
 }
 
-func (e *stdEndpoint) ClearSrc()             { e.src = netip.Addr{} }
-func (e *stdEndpoint) SrcToString() string   { return e.src.String() }
-func (e *stdEndpoint) DstToString() string   { return e.addr.String() }
-func (e *stdEndpoint) DstToBytes() []byte    { b, _ := e.addr.MarshalBinary(); return b }
-func (e *stdEndpoint) DstIP() netip.Addr     { return e.addr.Addr() }
-func (e *stdEndpoint) SrcIP() netip.Addr     { return e.src }
+func (e *stdEndpoint) ClearSrc()           { e.src = netip.Addr{} }
+func (e *stdEndpoint) SrcToString() string { return e.src.String() }
+func (e *stdEndpoint) DstToString() string { return e.addr.String() }
+func (e *stdEndpoint) DstToBytes() []byte  { b, _ := e.addr.MarshalBinary(); return b }
+func (e *stdEndpoint) DstIP() netip.Addr   { return e.addr.Addr() }
+func (e *stdEndpoint) SrcIP() netip.Addr   { return e.src }
 
 func errorsJoin(a, b error) error {
 	if a == nil {
@@ -202,5 +203,5 @@ func errorsJoin(a, b error) error {
 	if b == nil {
 		return a
 	}
-	return net.OpError{Op: "listen", Err: a}
+	return errors.Join(a, b)
 }
