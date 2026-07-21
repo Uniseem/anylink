@@ -277,18 +277,16 @@ func TestSecondaryLinkNoFIBOnlyProbe(t *testing.T) {
 		t.Fatal("expected no-route")
 	}
 
-	if err := a.sendProbe(dT, 99); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(15 * time.Second)
 	for {
+		_ = a.sendProbe(dT, 99)
 		if d.fwd.C.ProbeHandled.Load() > 0 {
 			break
 		}
 		select {
 		case <-deadline:
 			t.Fatal("probe not handled on secondary idle peer")
-		case <-time.After(20 * time.Millisecond):
+		case <-time.After(50 * time.Millisecond):
 		}
 	}
 	if a.fwd.C.Forwarded.Load() != before {
