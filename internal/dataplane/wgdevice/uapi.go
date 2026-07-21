@@ -40,6 +40,19 @@ func BuildUAPI(d DeviceSpec) string {
 	return b.String()
 }
 
+// BuildUpsertPeerUAPI adds or updates one peer without replace_peers.
+func BuildUpsertPeerUAPI(p PeerSpec) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "public_key=%s\n", normalizeHex(p.PublicKey))
+	fmt.Fprintf(&b, "replace_allowed_ips=true\n")
+	fmt.Fprintf(&b, "allowed_ip=%s\n", p.AllowedIP)
+	if p.Endpoint != "" {
+		fmt.Fprintf(&b, "endpoint=%s\n", p.Endpoint)
+	}
+	fmt.Fprintf(&b, "persistent_keepalive_interval=%d\n", p.PersistentKeepaliveSecs)
+	return b.String()
+}
+
 // BuildRemovePeerUAPI removes a peer by public key.
 func BuildRemovePeerUAPI(pubHex string) string {
 	return fmt.Sprintf("public_key=%s\nremove=true\n", normalizeHex(pubHex))

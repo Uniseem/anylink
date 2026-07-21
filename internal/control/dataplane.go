@@ -2,8 +2,10 @@ package control
 
 import (
 	"net/netip"
+	"sync"
 
 	"anylink/internal/dataplane/forwarder"
+	"anylink/internal/dataplane/wgdevice"
 )
 
 // DataplaneStatus is reported on /healthz.
@@ -14,12 +16,15 @@ type DataplaneStatus struct {
 	OverlayTUN  bool   `json:"overlay_tun"`
 	OverlayName string `json:"overlay_name,omitempty"`
 	Forwarding  bool   `json:"forwarding"`
+	PeerCount   int    `json:"peer_count,omitempty"`
 	Reason      string `json:"reason,omitempty"`
 }
 
 // Dataplane is the control-node WG MemTUN (+ optional Overlay TUN) stack (§30.1).
 type Dataplane struct {
 	Status DataplaneStatus
+	eng    *wgdevice.Engine // nil off Linux / when disabled
+	mu     sync.Mutex
 	close  func()
 }
 
@@ -28,6 +33,25 @@ func (d *Dataplane) Close() {
 		d.close()
 		d.close = nil
 	}
+}
+
+// InstallListenerPeer installs a Join child peer on the control WG device (empty endpoint).
+// No-op when dataplane is disabled (non-Linux).
+func (d *Dataplane) InstallListenerPeer(pubHex, transportIP string) error {
+	if d == nil || d.eng == nil || pubHex == "" || transportIP == "" {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	err := d.eng.UpsertPeer(wgdevice.PeerSpec{
+		PublicKey: pubHex,
+		AllowedIP: transportIP + "/32",
+	})
+	if err != nil {
+		return err
+	}
+	d.Status.PeerCount = len(d.eng.Spec.Peers)
+	return nil
 }
 
 func parseAddr(s string) netip.Addr {

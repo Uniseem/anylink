@@ -33,6 +33,8 @@ type JoinService struct {
 	SPKIPin       string // sha256//base64 of control leaf SPKI
 	MgmtBaseURL   string // optional override (tests / ListenAddr)
 	placeholderBS []byte
+	// DP is optional; when set, Ready installs a listener-side WG peer.
+	DP *Dataplane
 
 	extrasOnce sync.Once
 	extrasMu   sync.Mutex

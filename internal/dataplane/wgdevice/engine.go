@@ -56,6 +56,29 @@ func (e *Engine) Apply(spec DeviceSpec) error {
 	return nil
 }
 
+// UpsertPeer adds or updates a single peer without wiping other peers.
+func (e *Engine) UpsertPeer(p PeerSpec) error {
+	if e == nil || e.Dev == nil {
+		return fmt.Errorf("wgdevice: nil engine")
+	}
+	if err := e.Dev.IpcSet(BuildUpsertPeerUAPI(p)); err != nil {
+		return fmt.Errorf("wgdevice: upsert peer: %w", err)
+	}
+	pub := normalizeHex(p.PublicKey)
+	found := false
+	for i := range e.Spec.Peers {
+		if normalizeHex(e.Spec.Peers[i].PublicKey) == pub {
+			e.Spec.Peers[i] = p
+			found = true
+			break
+		}
+	}
+	if !found {
+		e.Spec.Peers = append(e.Spec.Peers, p)
+	}
+	return nil
+}
+
 // SetPeerEndpoint updates one peer's endpoint after listen ports are known.
 func (e *Engine) SetPeerEndpoint(peerPublicHex, endpoint string) error {
 	cfg := fmt.Sprintf("public_key=%s\nendpoint=%s\n", normalizeHex(peerPublicHex), endpoint)

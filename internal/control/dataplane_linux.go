@@ -77,6 +77,7 @@ func startDataplane(root string, cj *ControlJSON) (*Dataplane, error) {
 
 	return &Dataplane{
 		Status: status,
+		eng:    eng,
 		close: func() {
 			cancel()
 			if stopBridge != nil {

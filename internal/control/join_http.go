@@ -99,8 +99,7 @@ func (j *JoinService) handleReady(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	// Control-hosted listener: PrepareProvisioning is stubbed as MarkListenerPrepared
-	// until dataplane peer install is wired (still enforces PREPARED-before-Ready).
+	// Control-hosted listener: MarkListenerPrepared + Ready, then install WG peer if claim carried pubkey.
 	_ = j.Ctl.MarkListenerPrepared(req.JTI)
 	if err := j.Ctl.Ready(req.JTI); err != nil {
 		status := http.StatusBadRequest
@@ -114,6 +113,15 @@ func (j *JoinService) handleReady(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	j.lockExtras()
+	ex := j.extras[req.JTI]
+	j.unlockExtras()
+	if ex != nil && j.DP != nil && ex.WGPublicHex != "" && ex.TransportIP != "" {
+		if err := j.DP.InstallListenerPeer(ex.WGPublicHex, ex.TransportIP); err != nil {
+			http.Error(w, "peer install: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(payload)

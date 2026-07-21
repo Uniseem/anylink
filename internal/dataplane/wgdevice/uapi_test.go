@@ -54,4 +54,10 @@ func TestBuildAndParseUAPI(t *testing.T) {
 	if !strings.Contains(rm, "remove=true") {
 		t.Fatal(rm)
 	}
+	up := wgdevice.BuildUpsertPeerUAPI(wgdevice.PeerSpec{
+		PublicKey: strings.Repeat("11", 32), AllowedIP: "198.19.0.9/32",
+	})
+	if strings.Contains(up, "replace_peers") || !strings.Contains(up, "allowed_ip=198.19.0.9/32") {
+		t.Fatal(up)
+	}
 }

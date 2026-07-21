@@ -127,6 +127,7 @@ func Run(cfg RunConfig) error {
 		return err
 	}
 	defer dp.Close()
+	joinSvc.DP = dp
 
 	mux := http.NewServeMux()
 	joinSvc.Mount(mux)

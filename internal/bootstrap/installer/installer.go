@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"anylink/internal/controller/provisioning"
+	"anylink/internal/dataplane/wgdevice"
 )
 
 // Bundle is the Join Bundle JSON (§9.2).
@@ -44,6 +45,7 @@ type InstallState struct {
 	JTI            string `json:"jti"`
 	Nonce          string `json:"nonce"`
 	KeyFingerprint string `json:"key_fingerprint"`
+	WGPublicHex    string `json:"wg_public_key,omitempty"`
 	PendingNodeID  uint64 `json:"pending_node_id,omitempty"`
 	NetworkID      string `json:"network_id"`
 	MgmtBaseURL    string `json:"mgmt_base_url"`
@@ -128,8 +130,9 @@ func Install(cfg Config) error {
 	claimURL := strings.TrimRight(b.MgmtBaseURL, "/") + "/join/claim"
 	body, _ := json.Marshal(map[string]string{
 		"jti": st.JTI, "nonce": st.Nonce, "key_fingerprint": st.KeyFingerprint,
+		"wg_public_key": st.WGPublicHex, "node_name": b.NodeName,
 	})
-	req, err := http.NewRequest(http.MethodPost, claimURL, strings.NewReader(string(body)))
+	req, err := http.NewRequest(http.MethodPost, claimURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -239,6 +242,11 @@ func loadOrCreateState(path string, ticket *provisioning.Ticket, b *Bundle, data
 			return nil, errors.New("bootstrap: install.json jti mismatch")
 		}
 		if st.Nonce != "" && st.KeyFingerprint != "" {
+			if st.WGPublicHex == "" {
+				if b, err := os.ReadFile(filepath.Join(dataDir, "keys", "wg_public.key")); err == nil {
+					st.WGPublicHex = strings.TrimSpace(string(b))
+				}
+			}
 			return &st, nil
 		}
 	}
@@ -249,6 +257,16 @@ func loadOrCreateState(path string, ticket *provisioning.Ticket, b *Bundle, data
 	if err := writeFile0700(filepath.Join(dataDir, "keys", "node_sign_private.key"), []byte(hex.EncodeToString(priv))); err != nil {
 		return nil, err
 	}
+	wgKP, err := wgdevice.GenerateKeyPair()
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFile0700(filepath.Join(dataDir, "keys", "wg_private.key"), []byte(wgKP.PrivateHex)); err != nil {
+		return nil, err
+	}
+	if err := writeFile0700(filepath.Join(dataDir, "keys", "wg_public.key"), []byte(wgKP.PublicHex)); err != nil {
+		return nil, err
+	}
 	nonce := make([]byte, 32)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
@@ -257,7 +275,8 @@ func loadOrCreateState(path string, ticket *provisioning.Ticket, b *Bundle, data
 	st := &InstallState{
 		State: "keys_generated", JTI: ticket.JTI,
 		Nonce: hex.EncodeToString(nonce), KeyFingerprint: "sha256:" + hex.EncodeToString(fpSum[:]),
-		NetworkID: b.NetworkID, MgmtBaseURL: b.MgmtBaseURL, SPKIPin: b.ListenerTLSSPKIPin,
+		WGPublicHex: wgKP.PublicHex,
+		NetworkID:   b.NetworkID, MgmtBaseURL: b.MgmtBaseURL, SPKIPin: b.ListenerTLSSPKIPin,
 		UpdatedAt: time.Now().Unix(),
 	}
 	if err := writeState(path, st); err != nil {
