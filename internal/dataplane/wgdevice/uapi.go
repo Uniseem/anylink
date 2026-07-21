@@ -27,6 +27,7 @@ func BuildUAPI(d DeviceSpec) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "private_key=%s\n", normalizeHex(d.PrivateKey))
 	fmt.Fprintf(&b, "listen_port=%d\n", d.ListenPort)
+	fmt.Fprintf(&b, "replace_peers=true\n")
 	for _, p := range d.Peers {
 		fmt.Fprintf(&b, "public_key=%s\n", normalizeHex(p.PublicKey))
 		fmt.Fprintf(&b, "replace_allowed_ips=true\n")

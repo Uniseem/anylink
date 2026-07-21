@@ -120,7 +120,12 @@ func (f *Forwarder) HandleWGPlaintext(raw []byte) (toWG [][]byte, localInner []b
 			f.C.DeliveredLocal.Add(1)
 			return nil, append([]byte(nil), inner.Raw...)
 		}
-		toWG, _ := f.forwardInner(inner, true)
+		toWG, icmpOut := f.forwardInner(inner, true)
+		// Overlay ICMP (TTL / no-route) must be forwarded toward the original source.
+		for _, msg := range icmpOut {
+			more, _ := f.HandleHostPacket(msg)
+			toWG = append(toWG, more...)
+		}
 		return toWG, nil
 	default:
 		f.C.DropProto.Add(1)

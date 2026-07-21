@@ -29,6 +29,9 @@ func TestBuildAndParseUAPI(t *testing.T) {
 	if !strings.Contains(uapi, "allowed_ip=198.19.0.2/32") {
 		t.Fatal(uapi)
 	}
+	if !strings.Contains(uapi, "replace_peers=true") {
+		t.Fatal(uapi)
+	}
 	if !strings.Contains(uapi, "persistent_keepalive_interval=0") {
 		t.Fatal(uapi)
 	}
