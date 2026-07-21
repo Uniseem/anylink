@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"sync"
@@ -28,12 +29,12 @@ var (
 
 // PasswordHash stores Argon2id parameters with the hash (§18.3).
 type PasswordHash struct {
-	Algo    string
-	Time    uint32
-	Memory  uint32
-	Threads uint8
-	Salt    []byte
-	Hash    []byte
+	Algo    string `json:"algo"`
+	Time    uint32 `json:"time"`
+	Memory  uint32 `json:"memory"`
+	Threads uint8  `json:"threads"`
+	Salt    []byte `json:"salt"`
+	Hash    []byte `json:"hash"`
 }
 
 func HashPassword(password string) (PasswordHash, error) {
@@ -54,6 +55,50 @@ func (ph PasswordHash) Verify(password string) bool {
 	}
 	got := argon2.IDKey([]byte(password), ph.Salt, ph.Time, ph.Memory, ph.Threads, uint32(len(ph.Hash)))
 	return subtle.ConstantTimeCompare(got, ph.Hash) == 1
+}
+
+// MarshalFile encodes the hash for disk (salt/hash as standard base64).
+func (ph PasswordHash) MarshalFile() ([]byte, error) {
+	type wire struct {
+		Algo    string `json:"algo"`
+		Time    uint32 `json:"time"`
+		Memory  uint32 `json:"memory"`
+		Threads uint8  `json:"threads"`
+		SaltB64 string `json:"salt_b64"`
+		HashB64 string `json:"hash_b64"`
+	}
+	return json.Marshal(wire{
+		Algo: ph.Algo, Time: ph.Time, Memory: ph.Memory, Threads: ph.Threads,
+		SaltB64: base64.StdEncoding.EncodeToString(ph.Salt),
+		HashB64: base64.StdEncoding.EncodeToString(ph.Hash),
+	})
+}
+
+// UnmarshalPasswordHashFile loads a hash written by MarshalFile.
+func UnmarshalPasswordHashFile(b []byte) (PasswordHash, error) {
+	var w struct {
+		Algo    string `json:"algo"`
+		Time    uint32 `json:"time"`
+		Memory  uint32 `json:"memory"`
+		Threads uint8  `json:"threads"`
+		SaltB64 string `json:"salt_b64"`
+		HashB64 string `json:"hash_b64"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		return PasswordHash{}, err
+	}
+	salt, err := base64.StdEncoding.DecodeString(w.SaltB64)
+	if err != nil {
+		return PasswordHash{}, err
+	}
+	hash, err := base64.StdEncoding.DecodeString(w.HashB64)
+	if err != nil {
+		return PasswordHash{}, err
+	}
+	return PasswordHash{
+		Algo: w.Algo, Time: w.Time, Memory: w.Memory, Threads: w.Threads,
+		Salt: salt, Hash: hash,
+	}, nil
 }
 
 type sessionRecord struct {

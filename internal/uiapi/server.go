@@ -38,6 +38,14 @@ func NewMemoryService(ops *operations.Store) *MemoryService {
 	}
 }
 
+// SetTopology replaces the topology payload returned by GET /ui/api/topology.
+func (m *MemoryService) SetTopology(t map[string]any) {
+	if t == nil {
+		t = map[string]any{}
+	}
+	m.topology = t
+}
+
 func (m *MemoryService) Topology() map[string]any { return m.topology }
 
 func (m *MemoryService) PathPreview(srcNode, dstNode uint64) map[string]any {
@@ -70,14 +78,22 @@ func NewServer(adminPassword string, svc Service, revision uint64) (*Server, err
 	if err != nil {
 		return nil, err
 	}
+	return NewServerWithHash(ph, "admin", svc, revision), nil
+}
+
+// NewServerWithHash builds a Server from a persisted Argon2id hash (§18.3).
+func NewServerWithHash(admin PasswordHash, username string, svc Service, revision uint64) *Server {
+	if username == "" {
+		username = "admin"
+	}
 	return &Server{
 		Access:   DefaultAccessConfig(),
 		Sessions: NewSessionStore(),
-		Admin:    ph,
-		Username: "admin",
+		Admin:    admin,
+		Username: username,
 		Kernel:   NewMutationKernel(revision),
 		Svc:      svc,
-	}, nil
+	}
 }
 
 // Handler returns the root handler; mount under the mgmt HTTPS server.

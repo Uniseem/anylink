@@ -19,14 +19,23 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-func TestNotImplemented(t *testing.T) {
+func TestControlInitDispatched(t *testing.T) {
 	var out, errBuf bytes.Buffer
+	// Missing required flags → control package error, not stub not_implemented.
 	code := cli.Run("anylink", []string{"control", "init"}, &out, &errBuf)
-	if code != 1 {
-		t.Fatalf("exit %d", code)
+	if code == 0 {
+		t.Fatal("expected failure")
 	}
-	if strings.TrimSpace(errBuf.String()) != cli.NotImplemented {
-		t.Fatalf("stderr=%q", errBuf.String())
+	if strings.Contains(errBuf.String(), cli.NotImplemented) {
+		t.Fatalf("should dispatch to control: %q", errBuf.String())
+	}
+}
+
+func TestOtherStillNotImplemented(t *testing.T) {
+	var out, errBuf bytes.Buffer
+	code := cli.Run("anylink", []string{"agent", "run"}, &out, &errBuf)
+	if code != 1 || strings.TrimSpace(errBuf.String()) != cli.NotImplemented {
+		t.Fatalf("code=%d stderr=%q", code, errBuf.String())
 	}
 }
 
