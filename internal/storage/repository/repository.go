@@ -208,6 +208,18 @@ func scanLink(r rowScanner) (*domain.PhysicalLink, error) {
 	return &l, nil
 }
 
+func (s *Store) UpdateNodeName(ctx context.Context, id domain.NodeID, name string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE nodes SET name=? WHERE id=? AND deleted_at IS NULL`, name, id)
+	return err
+}
+
+// SoftDeleteNode marks node deleted.
+func (s *Store) SoftDeleteNode(ctx context.Context, id domain.NodeID, now time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE nodes SET state=?, deleted_at=? WHERE id=? AND deleted_at IS NULL`,
+		domain.NodeDeleted, now.UTC().Format(time.RFC3339), id)
+	return err
+}
+
 func exec(ctx context.Context, tx *sql.Tx, db *sql.DB, q string, args ...any) (sql.Result, error) {
 	if tx != nil {
 		return tx.ExecContext(ctx, q, args...)

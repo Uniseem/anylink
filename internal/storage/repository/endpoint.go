@@ -53,3 +53,54 @@ func (s *Store) ListControllerEndpoints(ctx context.Context) ([]domain.Controlle
 	}
 	return out, rows.Err()
 }
+
+// GetControllerEndpoint loads one endpoint.
+func (s *Store) GetControllerEndpoint(ctx context.Context, id domain.ControllerEndpointID) (*domain.ControllerEndpoint, error) {
+	row := s.DB.QueryRowContext(ctx, `SELECT id, scheme, host, port, priority, state, created_at, validated_at
+		FROM controller_endpoints WHERE id=?`, id)
+	var ep domain.ControllerEndpoint
+	var st string
+	var created string
+	var validated sql.NullString
+	if err := row.Scan(&ep.ID, &ep.Scheme, &ep.Host, &ep.Port, &ep.Priority, &st, &created, &validated); err != nil {
+		return nil, err
+	}
+	pst, err := domain.ParseControllerEndpointState(st)
+	if err != nil {
+		return nil, err
+	}
+	ep.State = pst
+	ep.CreatedAt, _ = time.Parse(time.RFC3339, created)
+	if validated.Valid {
+		t, _ := time.Parse(time.RFC3339, validated.String)
+		ep.ValidatedAt = &t
+	}
+	return &ep, nil
+}
+
+// ValidateControllerEndpoint marks candidate validated (T13 probe ack).
+func (s *Store) ValidateControllerEndpoint(ctx context.Context, id domain.ControllerEndpointID, now time.Time) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE controller_endpoints SET validated_at=? WHERE id=?`,
+		now.UTC().Format(time.RFC3339), id)
+	return err
+}
+
+// PromoteControllerEndpoint sets primary and demotes previous primary to fallback.
+func (s *Store) PromoteControllerEndpoint(ctx context.Context, id domain.ControllerEndpointID) error {
+	return s.WithTx(ctx, func(tx *sql.Tx) error {
+		_, err := exec(ctx, tx, s.DB, `UPDATE controller_endpoints SET state=? WHERE state=?`,
+			domain.EndpointActiveFallback, domain.EndpointActivePrimary)
+		if err != nil {
+			return err
+		}
+		_, err = exec(ctx, tx, s.DB, `UPDATE controller_endpoints SET state=? WHERE id=?`,
+			domain.EndpointActivePrimary, id)
+		return err
+	})
+}
+
+// SetControllerEndpointState updates endpoint state.
+func (s *Store) SetControllerEndpointState(ctx context.Context, id domain.ControllerEndpointID, state domain.ControllerEndpointState) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE controller_endpoints SET state=? WHERE id=?`, state, id)
+	return err
+}

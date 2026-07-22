@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"/>
+  <title>WireMesh</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; }
+    section { margin-bottom: 2rem; }
+    pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
+    input { margin: 0.25rem; }
+  </style>
+</head>
+<body>
+  <h1>WireMesh 控制台</h1>
+  <p>在请求头设置 <code>Authorization: Bearer &lt;admin-token&gt;</code> 后使用下方按钮加载数据。</p>
+  <label>Admin token <input id="token" size="40"/></label>
+  <section>
+    <button onclick="load('/api/v1/status')">状态</button>
+    <button onclick="load('/api/v1/nodes')">节点</button>
+    <button onclick="load('/api/v1/physical-links')">物理链路</button>
+    <button onclick="load('/api/v1/logical-networks')">逻辑网络</button>
+    <button onclick="load('/api/v1/operations')">操作</button>
+  </section>
+  <pre id="out">{}</pre>
+  <script>
+    async function load(path) {
+      const token = document.getElementById('token').value;
+      const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token } });
+      document.getElementById('out').textContent = await res.text();
+    }
+  </script>
+</body>
+</html>
