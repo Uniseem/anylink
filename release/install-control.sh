@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# WireMesh controller one-click install (§7.1)
+# WireMesh controller one-click install
 set -euo pipefail
 
 DATA_DIR="${WIREMESH_DATA_DIR:-/var/lib/wiremesh-control}"
@@ -8,10 +8,16 @@ LISTEN_PORT="${WIREMESH_LISTEN_PORT:-8443}"
 ADMIN_PASS="${WIREMESH_ADMIN_PASSWORD:-}"
 REPO="${WIREMESH_GITHUB_REPO:-FengYuchen1314/anylink}"
 VERSION="${WIREMESH_VERSION:-latest}"
+DISABLE_TLS="${WIREMESH_DISABLE_TLS:-false}"
 
 if [[ -z "${ADMIN_PASS}" ]]; then
   echo "WIREMESH_ADMIN_PASSWORD is required" >&2
   exit 1
+fi
+
+# Fix sudo "unable to resolve host" warning on VPS
+if ! grep -q "$(hostname)" /etc/hosts 2>/dev/null; then
+  echo "127.0.0.1 $(hostname)" >> /etc/hosts
 fi
 
 ARCH="$(uname -m)"
@@ -57,8 +63,11 @@ install -m 755 "${BIN}" /usr/local/bin/wiremesh-control
 UNIT_SRC="${DATA_DIR}/systemd/wiremesh-control.service"
 if [[ -f "${UNIT_SRC}" ]] && command -v systemctl >/dev/null 2>&1; then
   UNIT_TMP="$(mktemp "${TMP}/wiremesh-control.service.XXXXXX")"
-  # Quote data-dir so paths with spaces remain a single ExecStart argument.
-  sed -e "s|^ExecStart=.*|ExecStart=/usr/local/bin/wiremesh-control run --data-dir '${DATA_DIR}'|" \
+  RUN_ARGS="run --data-dir '${DATA_DIR}'"
+  if [[ "${DISABLE_TLS}" == "true" ]]; then
+    RUN_ARGS="run --disable-tls --data-dir '${DATA_DIR}'"
+  fi
+  sed -e "s|^ExecStart=.*|ExecStart=/usr/local/bin/wiremesh-control ${RUN_ARGS}|" \
       -e '/^Environment=WIREMESH_ADMIN_PASSWORD=/d' \
       "${UNIT_SRC}" > "${UNIT_TMP}"
   install -m 644 "${UNIT_TMP}" /etc/systemd/system/wiremesh-control.service
@@ -66,5 +75,10 @@ if [[ -f "${UNIT_SRC}" ]] && command -v systemctl >/dev/null 2>&1; then
   systemctl enable --now wiremesh-control.service
 fi
 
-echo "WireMesh controller installed under ${DATA_DIR}"
-echo "Admin password is the value of WIREMESH_ADMIN_PASSWORD used at install time."
+if [[ "${DISABLE_TLS}" == "true" ]]; then
+  echo "WireMesh controller installed under ${DATA_DIR} (plain HTTP mode)"
+  echo "Place behind a reverse proxy for HTTPS termination."
+else
+  echo "WireMesh controller installed under ${DATA_DIR}"
+  echo "Admin password is the value of WIREMESH_ADMIN_PASSWORD used at install time."
+fi
