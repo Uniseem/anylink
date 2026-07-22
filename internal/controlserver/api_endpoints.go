@@ -66,8 +66,18 @@ func (s *Server) handleValidateControllerEndpoint(w http.ResponseWriter, r *http
 		return
 	}
 	id := domain.ControllerEndpointID(r.PathValue("id"))
+	ctx := r.Context()
+	ep, err := s.cfg.Store.GetControllerEndpoint(ctx, id)
+	if err != nil {
+		writeAPIError(w, errNotFound("endpoint not found"))
+		return
+	}
+	if err := ProbeControllerEndpoint(ctx, ep.BaseURL(), s.cfg.CACertPEM); err != nil {
+		writeAPIError(w, errBadRequest(apperror.ControllerUnreachable, err.Error()))
+		return
+	}
 	now := time.Now().UTC()
-	if err := s.cfg.Store.ValidateControllerEndpoint(r.Context(), id, now); err != nil {
+	if err := s.cfg.Store.ValidateControllerEndpoint(ctx, id, now); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -94,7 +104,16 @@ func (s *Server) handlePromoteControllerEndpoint(w http.ResponseWriter, r *http.
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	_, _ = CompileAndPublish(ctx, s.cfg.Store)
+	orch, err := s.orchestrator()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	reqJSON, _ := json.Marshal(map[string]string{"controller_endpoint_id": string(id)})
+	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypePromoteControllerEP, string(reqJSON)); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"state": domain.EndpointActivePrimary})
 }
 

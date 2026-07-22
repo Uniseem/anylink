@@ -64,35 +64,46 @@ func (s *Server) handleCreatePhysicalLink(w http.ResponseWriter, r *http.Request
 	ctx := r.Context()
 	initiator := domain.NodeID(req.InitiatorNodeID)
 	listener := domain.NodeID(req.ListenerNodeID)
-	if initiator == listener || req.EndpointHost == "" || req.EndpointPort <= 0 {
-		writeAPIError(w, errBadRequest(apperror.InvalidEndpoint, "invalid link parameters"))
-		return
-	}
 	in, err := s.cfg.Store.GetNode(ctx, initiator)
-	if err != nil || !in.CanCreatePhysicalLink() {
-		writeAPIError(w, errBadRequest(apperror.NodeOffline, "initiator not ready"))
+	if err != nil {
+		writeAPIError(w, errNotFound("initiator not found"))
 		return
 	}
 	ln, err := s.cfg.Store.GetNode(ctx, listener)
-	if err != nil || !ln.CanCreatePhysicalLink() {
-		writeAPIError(w, errBadRequest(apperror.NodeOffline, "listener not ready"))
+	if err != nil {
+		writeAPIError(w, errNotFound("listener not found"))
 		return
 	}
 	keep := domain.DefaultInitiatorKeepalive
 	if req.PersistentKeepalive > 0 {
 		keep = uint16(req.PersistentKeepalive)
 	}
+	ep := domain.Endpoint{Host: req.EndpointHost, Port: uint16(req.EndpointPort)}
+	var mtu *uint16
+	if req.MTU != nil {
+		v := uint16(*req.MTU)
+		mtu = &v
+	}
+	liveLinks, err := s.cfg.Store.ListLivePhysicalLinks(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := domain.ValidateCreatePhysicalLink(domain.CreatePhysicalLinkInput{
+		Name: req.Name, InitiatorNodeID: initiator, ListenerNodeID: listener,
+		Endpoint: ep, PersistentKeepalive: &keep, MTU: mtu,
+	}, in, ln, liveLinks); err != nil {
+		writeAPIError(w, errBadRequest(domain.ErrCode(err), err.Error()))
+		return
+	}
 	now := time.Now().UTC()
 	link := domain.PhysicalLink{
 		ID: domain.PhysicalLinkID(uuid.NewString()), Name: req.Name,
 		InitiatorNodeID: initiator, ListenerNodeID: listener,
-		Endpoint:            domain.Endpoint{Host: req.EndpointHost, Port: uint16(req.EndpointPort)},
+		Endpoint:            ep,
 		PersistentKeepalive: keep, State: domain.LinkDraft, CreatedAt: now,
 	}
-	if req.MTU != nil {
-		v := uint16(*req.MTU)
-		link.MTU = &v
-	}
+	link.MTU = mtu
 	if err := s.cfg.Store.InsertPhysicalLink(ctx, nil, link); err != nil {
 		if isUnique(err) {
 			writeAPIError(w, errConflict(apperror.DuplicateLink, "duplicate link pair"))

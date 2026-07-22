@@ -61,13 +61,13 @@ func (s *Server) handleCreateLogicalNetwork(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	ctx := r.Context()
-	inUse, err := s.cfg.Store.CIDRInUse(ctx, req.CIDR, "")
+	nets, err := s.cfg.Store.ListLogicalNetworks(ctx)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if inUse {
-		writeAPIError(w, errConflict(apperror.NetworkCIDROverlap, "cidr already used"))
+	if err := domain.ValidateLogicalNetworkCIDR(req.CIDR, nets); err != nil {
+		writeAPIError(w, errConflict(domain.ErrCode(err), err.Error()))
 		return
 	}
 	memberIDs := make([]domain.NodeID, 0, len(req.MemberNodeIDs))

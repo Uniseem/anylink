@@ -63,17 +63,41 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, node)
 }
 
+func (s *Server) handleListNodeConfigs(w http.ResponseWriter, r *http.Request) {
+	if !s.checkAdmin(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	id := domain.NodeID(r.PathValue("id"))
+	rows, err := s.cfg.Store.ListNodeConfigs(r.Context(), id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"configs": rows})
+}
+
 func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 	if !s.checkAdmin(r) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	id := domain.NodeID(r.PathValue("id"))
-	now := time.Now().UTC()
-	if err := s.cfg.Store.SoftDeleteNode(r.Context(), id, now); err != nil {
+	ctx := r.Context()
+	nets, membersByNet, edgesByNet, err := s.cfg.Store.LoadNetworkTopologyForValidation(ctx, id)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	_ = s.cfg.Store.InsertAudit(r.Context(), nil, uuid.NewString(), "admin", "delete_node", "node", string(id), "{}", now)
+	if err := domain.ValidateNodeDeletion(id, nets, membersByNet, edgesByNet); err != nil {
+		writeAPIError(w, errBadRequest(domain.ErrCode(err), err.Error()))
+		return
+	}
+	now := time.Now().UTC()
+	if err := s.cfg.Store.SoftDeleteNode(ctx, id, now); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_ = s.cfg.Store.InsertAudit(ctx, nil, uuid.NewString(), "admin", "delete_node", "node", string(id), "{}", now)
 	w.WriteHeader(http.StatusNoContent)
 }

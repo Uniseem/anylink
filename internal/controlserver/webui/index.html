@@ -7,8 +7,13 @@
     body { font-family: system-ui, sans-serif; margin: 1.5rem; }
     .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     canvas { border: 1px solid #ccc; width: 100%; background: #fafafa; }
-    pre { background: #f4f4f4; padding: 0.75rem; overflow: auto; max-height: 280px; }
+    pre { background: #f4f4f4; padding: 0.75rem; overflow: auto; max-height: 320px; font-size: 12px; }
     section { margin-bottom: 1rem; }
+    fieldset { margin-bottom: 0.75rem; border: 1px solid #ddd; padding: 0.5rem 0.75rem; }
+    legend { font-weight: 600; }
+    label { display: block; margin: 0.25rem 0; font-size: 13px; }
+    input, select { margin-left: 0.25rem; }
+    .warn { color: #c0392b; font-size: 13px; }
   </style>
 </head>
 <body>
@@ -21,6 +26,26 @@
   </section>
   <div class="layout">
     <div>
+      <fieldset>
+        <legend>创建物理链路</legend>
+        <label>名称 <input id="link-name" placeholder="link-a-b"/></label>
+        <label>Initiator <select id="link-init"></select></label>
+        <label>Listener <select id="link-listen"></select></label>
+        <label>Endpoint host <input id="link-host" placeholder="203.0.113.1"/></label>
+        <label>Port <input id="link-port" type="number" value="51820"/></label>
+        <button onclick="createLink()">创建链路</button>
+      </fieldset>
+      <fieldset>
+        <legend>创建逻辑网络</legend>
+        <label>名称 <input id="net-name" placeholder="prod-mesh"/></label>
+        <label>CIDR <input id="net-cidr" value="10.88.0.0/24"/></label>
+        <label>颜色 <input id="net-color" type="color" value="#3366cc"/></label>
+        <label>成员（多选 Ctrl） <select id="net-members" multiple size="4" style="min-width:220px"></select></label>
+        <label>物理链路（多选） <select id="net-links" multiple size="3" style="min-width:220px"></select></label>
+        <button onclick="validateTree()">验证树形</button>
+        <button onclick="createNetwork()">创建网络</button>
+        <div id="tree-msg" class="warn"></div>
+      </fieldset>
       <h2>物理拓扑</h2>
       <canvas id="topo" width="520" height="360"></canvas>
       <h2>操作进度</h2>
@@ -32,14 +57,34 @@
     </div>
   </div>
   <script>
-    let nodes = [], links = [];
-    async function api(path) {
+    let nodes = [], links = [], networks = [];
+    async function api(path, opts = {}) {
       const token = document.getElementById('token').value;
-      const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token } });
-      return res.json();
+      const res = await fetch(path, {
+        ...opts,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer ' + token,
+          ...(opts.headers || {}),
+        },
+      });
+      const text = await res.text();
+      let body;
+      try { body = JSON.parse(text); } catch { body = text; }
+      if (!res.ok) throw { status: res.status, body };
+      return body;
     }
     async function load(path) {
       document.getElementById('out').textContent = JSON.stringify(await api(path), null, 2);
+    }
+    function fillSelect(sel, items, valueKey, labelFn) {
+      sel.innerHTML = '';
+      for (const it of items) {
+        const o = document.createElement('option');
+        o.value = it[valueKey];
+        o.textContent = labelFn(it);
+        sel.appendChild(o);
+      }
     }
     async function loadOperations() {
       const data = await api('/api/v1/operations');
@@ -58,12 +103,82 @@
       }
     }
     async function refreshAll() {
-      const n = await api('/api/v1/nodes');
-      const l = await api('/api/v1/physical-links');
+      const [n, l, nets] = await Promise.all([
+        api('/api/v1/nodes'),
+        api('/api/v1/physical-links'),
+        api('/api/v1/logical-networks'),
+      ]);
       nodes = n.nodes || [];
       links = l.physical_links || [];
+      networks = nets.logical_networks || [];
+      fillSelect(document.getElementById('link-init'), nodes, 'id', x => x.name || x.id);
+      fillSelect(document.getElementById('link-listen'), nodes, 'id', x => x.name || x.id);
+      fillSelect(document.getElementById('net-members'), nodes, 'id', x => x.name || x.id);
+      fillSelect(document.getElementById('net-links'), links, 'id', x => (x.name || x.id) + ' (' + x.state + ')');
       drawTopo();
-      document.getElementById('out').textContent = JSON.stringify({ nodes: nodes.length, links: links.length }, null, 2);
+      document.getElementById('out').textContent = JSON.stringify({
+        nodes: nodes.length, links: links.length, networks: networks.length,
+      }, null, 2);
+    }
+    function selectedValues(sel) {
+      return Array.from(sel.selectedOptions).map(o => o.value);
+    }
+    async function createLink() {
+      const body = {
+        name: document.getElementById('link-name').value,
+        initiator_node_id: document.getElementById('link-init').value,
+        listener_node_id: document.getElementById('link-listen').value,
+        endpoint_host: document.getElementById('link-host').value,
+        endpoint_port: Number(document.getElementById('link-port').value),
+      };
+      try {
+        const res = await api('/api/v1/physical-links', { method: 'POST', body: JSON.stringify(body) });
+        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        await refreshAll();
+      } catch (e) {
+        document.getElementById('out').textContent = JSON.stringify(e, null, 2);
+      }
+    }
+    async function validateTree() {
+      const msg = document.getElementById('tree-msg');
+      msg.textContent = '';
+      const body = {
+        member_node_ids: selectedValues(document.getElementById('net-members')),
+        physical_link_ids: selectedValues(document.getElementById('net-links')),
+      };
+      try {
+        const res = await api('/api/v1/logical-networks/validate-tree', { method: 'POST', body: JSON.stringify(body) });
+        msg.textContent = '树形验证通过';
+        msg.style.color = '#27ae60';
+        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+      } catch (e) {
+        msg.textContent = (e.body && (e.body.message || e.body.code)) || '验证失败';
+        msg.style.color = '#c0392b';
+        document.getElementById('out').textContent = JSON.stringify(e, null, 2);
+      }
+    }
+    async function createNetwork() {
+      const body = {
+        name: document.getElementById('net-name').value,
+        cidr: document.getElementById('net-cidr').value,
+        display_color: document.getElementById('net-color').value,
+        member_node_ids: selectedValues(document.getElementById('net-members')),
+        physical_link_ids: selectedValues(document.getElementById('net-links')),
+      };
+      try {
+        const res = await api('/api/v1/logical-networks', { method: 'POST', body: JSON.stringify(body) });
+        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        await refreshAll();
+      } catch (e) {
+        document.getElementById('out').textContent = JSON.stringify(e, null, 2);
+      }
+    }
+    function nodeNetworkColor(nodeId) {
+      for (const net of networks) {
+        if (net.state === 'deleted') continue;
+        // color hint from API list; members loaded on detail only
+      }
+      return '#3366cc';
     }
     function drawTopo() {
       const c = document.getElementById('topo');
@@ -76,7 +191,7 @@
         pos[n.id] = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
       });
       ctx.strokeStyle = '#f5a623';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 3;
       links.forEach(l => {
         const a = pos[l.initiator_node_id], b = pos[l.listener_node_id];
         if (!a || !b) return;
@@ -86,11 +201,25 @@
         ctx.stroke();
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
         ctx.fillStyle = '#f5a623';
-        ctx.fillRect(mx - 3, my - 3, 6, 6);
+        ctx.beginPath();
+        ctx.arc(mx, my, 4, 0, 2 * Math.PI);
+        ctx.fill();
+      });
+      networks.filter(n => n.state !== 'deleted').forEach((net, ni) => {
+        const col = net.display_color || ['#3366cc', '#27ae60', '#8e44ad', '#e67e22'][ni % 4];
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(8 + ni * 4, 8 + ni * 4, c.width - 16 - ni * 8, c.height - 16 - ni * 8);
+        ctx.setLineDash([]);
+        ctx.fillStyle = col;
+        ctx.font = '11px sans-serif';
+        ctx.fillText(net.name, 12 + ni * 4, 22 + ni * 4);
       });
       nodes.forEach(n => {
         const p = pos[n.id];
-        ctx.fillStyle = '#3366cc';
+        const col = n.display_color || nodeNetworkColor(n.id);
+        ctx.fillStyle = col;
         ctx.beginPath();
         ctx.arc(p.x, p.y, 14, 0, 2 * Math.PI);
         ctx.fill();

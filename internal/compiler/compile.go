@@ -386,10 +386,12 @@ func ParseCIDRHost(cidr string, skip map[string]struct{}) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	ip := ipNet.IP.To4()
-	if ip == nil {
+	v4 := ipNet.IP.To4()
+	if v4 == nil {
 		return "", fmt.Errorf("compiler: ipv4 cidr required")
 	}
+	ip := make(net.IP, len(v4))
+	copy(ip, v4)
 	mask := ipNet.Mask
 	for {
 		for i := len(ip) - 1; i >= 0; i-- {
