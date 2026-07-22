@@ -189,10 +189,10 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"node_id": nodeID, "transport_ip": transport,
-		"node_cert_pem": string(certPEM),
-		"network_ca_pem": string(s.cfg.CACertPEM),
+		"node_cert_pem":        string(certPEM),
+		"network_ca_pem":       string(s.cfg.CACertPEM),
 		"controller_endpoints": urls,
-		"state": domain.NodeOnlineUnlinked,
+		"state":                domain.NodeOnlineUnlinked,
 	})
 }
 

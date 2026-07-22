@@ -129,7 +129,7 @@ func Init(cfg InitConfig) error {
 		return err
 	}
 	ep := domain.ControllerEndpoint{
-		ID: domain.ControllerEndpointID(uuid.NewString()),
+		ID:     domain.ControllerEndpointID(uuid.NewString()),
 		Scheme: "https", Host: cfg.ListenHost, Port: uint16(cfg.ListenPort),
 		Priority: 10, State: domain.EndpointActivePrimary,
 		CreatedAt: time.Now().UTC(),

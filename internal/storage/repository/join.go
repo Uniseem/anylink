@@ -12,10 +12,10 @@ import (
 )
 
 const (
-	settingNetworkID       = "network_id"
-	settingTransportCIDR   = "transport_pool_cidr"
-	settingTransportNext   = "transport_next_host"
-	defaultTransportCIDR   = "100.127.0.0/16"
+	settingNetworkID     = "network_id"
+	settingTransportCIDR = "transport_pool_cidr"
+	settingTransportNext = "transport_next_host"
+	defaultTransportCIDR = "100.127.0.0/16"
 )
 
 // JoinTokenRow is a persisted join token (hash only, §22).
