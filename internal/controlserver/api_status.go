@@ -97,16 +97,3 @@ func (s *Server) handleListOperations(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"operations": ops})
 }
-
-func (s *Server) handleGetOperation(w http.ResponseWriter, r *http.Request) {
-	if !s.checkAdmin(r) {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	op, err := s.cfg.Store.GetOperation(r.Context(), domain.OperationID(r.PathValue("id")))
-	if err != nil {
-		writeAPIError(w, errNotFound("operation not found"))
-		return
-	}
-	writeJSON(w, http.StatusOK, op)
-}

@@ -24,8 +24,8 @@ func TestApplyAddressesAndSysctl(t *testing.T) {
 	if st.Sysctl["net.ipv4.conf.wgmesh0.rp_filter"] != "0" {
 		t.Fatalf("rp=%v", st.Sysctl)
 	}
-	if v, _ := mem.State("wgmesh0"); v.Sysctl["net.ipv4.ip_forward"] != "1" {
-		// ip_forward stored globally in memory backend
+	if st.Sysctl["net.ipv4.ip_forward"] != "1" {
+		t.Fatalf("ip_forward=%v", st.Sysctl)
 	}
 }
 

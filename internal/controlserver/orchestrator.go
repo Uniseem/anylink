@@ -130,11 +130,10 @@ func (o *Orchestrator) commandForOperation(ctx context.Context, nodeID domain.No
 			cmd.Action = domain.ConfigCmdNone
 		}
 	case domain.PhaseActivating:
-		if txPhase == domain.AgentTxCommitted {
+		switch txPhase {
+		case domain.AgentTxCommitted, domain.AgentTxRollingBack:
 			cmd.Action = domain.ConfigCmdCommit
-		} else if txPhase == domain.AgentTxRollingBack {
-			cmd.Action = domain.ConfigCmdCommit
-		} else {
+		default:
 			cmd.Action = domain.ConfigCmdActivate
 		}
 	case domain.PhaseRolledBack:

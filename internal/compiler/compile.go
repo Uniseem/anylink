@@ -243,11 +243,6 @@ func SetCompileNodeLookup(nodes map[domain.NodeID]domain.Node) {
 	compileNodeLookup = nodes
 }
 
-func lookupNodeInCompile(id domain.NodeID) (domain.Node, bool) {
-	n, ok := compileNodeLookup[id]
-	return n, ok
-}
-
 func ensurePeer(m map[domain.NodeID]*domain.WireGuardPeer, peer domain.NodeID, links map[domain.PhysicalLinkID]domain.PhysicalLink, self domain.NodeID) *domain.WireGuardPeer {
 	if p, ok := m[peer]; ok {
 		return p

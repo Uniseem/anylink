@@ -65,7 +65,3 @@ func newDefaultConfigApplier() (*ConfigApplier, error) {
 
 // WGApplier is kept as an alias for tests migrating from T05.
 type WGApplier = ConfigApplier
-
-func newDefaultWGApplier() (*ConfigApplier, error) {
-	return newDefaultConfigApplier()
-}

@@ -10,9 +10,9 @@ import (
 
 // ForwardRule is one nftables forward policy line (T07).
 type ForwardRule struct {
-	SourceSet      string
-	DestinationSet string
-	Action         string
+	SourceSet      string `json:"source_set"`
+	DestinationSet string `json:"destination_set"`
+	Action         string `json:"action"`
 }
 
 // Intent is backend-neutral firewall state.
@@ -59,19 +59,12 @@ func (m *Manager) Apply(cfg *domain.DesiredConfig) error {
 }
 
 func decodeRule(raw []byte, r *ForwardRule) error {
-	type wire struct {
-		SourceSet      string `json:"source_set"`
-		DestinationSet string `json:"destination_set"`
-		Action         string `json:"action"`
-	}
-	var w wire
-	if err := jsonUnmarshal(raw, &w); err != nil {
+	if err := jsonUnmarshal(raw, r); err != nil {
 		return err
 	}
-	if w.Action == "" {
-		w.Action = "accept"
+	if r.Action == "" {
+		r.Action = "accept"
 	}
-	*r = ForwardRule{SourceSet: w.SourceSet, DestinationSet: w.DestinationSet, Action: w.Action}
 	return nil
 }
 
@@ -80,11 +73,11 @@ func RenderNFTScript(intent Intent) string {
 	var b strings.Builder
 	b.WriteString("table inet wiremesh {\n")
 	for setName, addrs := range intent.MemberSets {
-		b.WriteString(fmt.Sprintf("  set %s { type ipv4_addr; elements = { %s } }\n", sanitize(setName), strings.Join(addrs, ", ")))
+		fmt.Fprintf(&b, "  set %s { type ipv4_addr; elements = { %s } }\n", sanitize(setName), strings.Join(addrs, ", "))
 	}
 	b.WriteString("  chain forward {\n    type filter hook forward priority 0; policy drop;\n")
 	for _, r := range intent.ForwardRules {
-		b.WriteString(fmt.Sprintf("    ip saddr @%s ip daddr @%s %s\n", sanitize(r.SourceSet), sanitize(r.DestinationSet), r.Action))
+		fmt.Fprintf(&b, "    ip saddr @%s ip daddr @%s %s\n", sanitize(r.SourceSet), sanitize(r.DestinationSet), r.Action)
 	}
 	b.WriteString("  }\n}\n")
 	return b.String()
