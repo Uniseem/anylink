@@ -1,16 +1,25 @@
 package agent
 
 import (
+	"strings"
+	"time"
+
 	"github.com/FengYuchen1314/anylink/internal/domain"
 )
 
-// LinkHandshakeReport is sent when agent observes a peer handshake.
+const handshakeFreshness = 3 * time.Minute
+
+// LinkHandshakeReport is sent only when a live WireGuard handshake is observed.
 type LinkHandshakeReport struct {
 	PeerNodeID string `json:"peer_node_id"`
 }
 
-// CollectLinkHandshakes returns peer handshake reports from active desired config.
-func CollectLinkHandshakes(dataDir string) []LinkHandshakeReport {
+// CollectLinkHandshakes reports peers with a fresh LastHandshake from wg metrics,
+// mapped to node IDs via the active desired config public keys.
+func CollectLinkHandshakes(dataDir string, applier *ConfigApplier) []LinkHandshakeReport {
+	if applier == nil || applier.WireGuard == nil {
+		return nil
+	}
 	store := NewConfigStore(dataDir)
 	ver, err := store.ActiveVersion()
 	if err != nil || ver <= 0 {
@@ -24,17 +33,40 @@ func CollectLinkHandshakes(dataDir string) []LinkHandshakeReport {
 	if err != nil {
 		return nil
 	}
+	iface := cfg.WireGuard.InterfaceName
+	if iface == "" {
+		iface = "wgmesh0"
+	}
+	st, err := applier.WireGuard.Metrics(iface)
+	if err != nil || st == nil {
+		return nil
+	}
+	pubToNode := map[string]string{}
+	for _, p := range cfg.WireGuard.Peers {
+		if p.PublicKey == "" || p.NodeID == "" {
+			continue
+		}
+		pubToNode[strings.TrimSpace(p.PublicKey)] = p.NodeID
+	}
+	now := time.Now().UTC()
 	var out []LinkHandshakeReport
 	seen := map[string]struct{}{}
-	for _, p := range cfg.WireGuard.Peers {
-		if p.NodeID == "" {
+	for _, pm := range st.Peers {
+		if pm.LastHandshake == nil {
 			continue
 		}
-		if _, ok := seen[p.NodeID]; ok {
+		if now.Sub(pm.LastHandshake.UTC()) > handshakeFreshness {
 			continue
 		}
-		seen[p.NodeID] = struct{}{}
-		out = append(out, LinkHandshakeReport{PeerNodeID: p.NodeID})
+		nodeID, ok := pubToNode[strings.TrimSpace(pm.PublicKey)]
+		if !ok || nodeID == "" {
+			continue
+		}
+		if _, dup := seen[nodeID]; dup {
+			continue
+		}
+		seen[nodeID] = struct{}{}
+		out = append(out, LinkHandshakeReport{PeerNodeID: nodeID})
 	}
 	return out
 }

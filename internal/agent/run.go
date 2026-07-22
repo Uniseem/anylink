@@ -65,7 +65,7 @@ func Run(cfg RunConfig) error {
 			TransactionPhase:     phase,
 			TransactionVersion:   txVer,
 			OperationID:          opID,
-			LinkHandshakes:       CollectLinkHandshakes(root),
+			LinkHandshakes:       CollectLinkHandshakes(root, applier),
 		})
 		if err != nil {
 			return err

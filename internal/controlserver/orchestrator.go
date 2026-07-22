@@ -214,8 +214,11 @@ func (o *Orchestrator) tryFinishOperation(ctx context.Context, opID domain.Opera
 	if !allCommitted {
 		return
 	}
-	op, _ := o.Store.GetOperation(ctx, opID)
-	_ = o.Store.WithTx(ctx, func(tx *sql.Tx) error {
+	op, err := o.Store.GetOperation(ctx, opID)
+	if err != nil || op == nil {
+		return
+	}
+	if err := o.Store.WithTx(ctx, func(tx *sql.Tx) error {
 		for _, p := range parts {
 			node, _ := o.Store.GetNode(ctx, p.NodeID)
 			if node == nil {
@@ -229,10 +232,10 @@ func (o *Orchestrator) tryFinishOperation(ctx context.Context, opID domain.Opera
 			return err
 		}
 		return o.Store.UpdateOperationState(ctx, tx, opID, domain.OpSucceeded, `{}`)
-	})
-	if op != nil {
-		(&LinkLifecycle{Store: o.Store}).OnOperationSucceeded(ctx, op)
+	}); err != nil {
+		return
 	}
+	(&LinkLifecycle{Store: o.Store}).OnOperationSucceeded(ctx, op)
 }
 
 func (o *Orchestrator) tryFinishRollback(ctx context.Context, opID domain.OperationID) {
@@ -300,21 +303,24 @@ func PublishAndStart(ctx context.Context, st *repository.Store, orch *Orchestrat
 	}
 	meta := operation.ParseRequestMeta(reqJSON)
 	order := operation.BuildActivationOrder(opType, meta, participants)
-	if opType == domain.OpTypeCreatePhysicalLink && meta.PhysicalLinkID != "" {
-		link, err := st.GetPhysicalLink(ctx, domain.PhysicalLinkID(meta.PhysicalLinkID))
-		if err == nil && link != nil {
-			allowed := map[domain.NodeID]struct{}{
-				link.InitiatorNodeID: {}, link.ListenerNodeID: {},
-			}
-			filtered := map[domain.NodeID]*domain.DesiredConfig{}
-			for id, cfg := range res.Configs {
-				if _, ok := allowed[id]; ok {
-					filtered[id] = cfg
+	switch opType {
+	case domain.OpTypeCreatePhysicalLink, domain.OpTypeUpdateLinkEndpoint, domain.OpTypeDeletePhysicalLink:
+		if meta.PhysicalLinkID != "" {
+			link, err := st.GetPhysicalLink(ctx, domain.PhysicalLinkID(meta.PhysicalLinkID))
+			if err == nil && link != nil {
+				allowed := map[domain.NodeID]struct{}{
+					link.InitiatorNodeID: {}, link.ListenerNodeID: {},
 				}
+				filtered := map[domain.NodeID]*domain.DesiredConfig{}
+				for id, cfg := range res.Configs {
+					if _, ok := allowed[id]; ok {
+						filtered[id] = cfg
+					}
+				}
+				res.Configs = filtered
+				participants = []domain.NodeID{link.ListenerNodeID, link.InitiatorNodeID}
+				order = operation.BuildActivationOrder(opType, meta, participants)
 			}
-			res.Configs = filtered
-			participants = []domain.NodeID{link.ListenerNodeID, link.InitiatorNodeID}
-			order = operation.BuildActivationOrder(opType, meta, participants)
 		}
 	}
 	if err := compiler.ValidateMixedStatePrefixes(order, oldConfigs, res.Configs, linkMap, specs, nodeMap); err != nil {

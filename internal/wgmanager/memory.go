@@ -54,13 +54,35 @@ func (m *MemoryBackend) State(name string) (*DeviceState, error) {
 	peers := make([]PeerMetrics, 0, len(cfg.Peers))
 	for _, p := range cfg.Peers {
 		pm := m.stats[name][p.PublicKey.String()]
+		if pm.PublicKey == "" {
+			pm.PublicKey = p.PublicKey.String()
+		}
 		peers = append(peers, pm)
+	}
+	if len(peers) == 0 {
+		for _, pm := range m.stats[name] {
+			peers = append(peers, pm)
+		}
 	}
 	return &DeviceState{
 		InterfaceName: name,
 		ListenPort:    uint16(cfg.ListenPort),
 		Peers:         peers,
 	}, nil
+}
+
+// SetPeerMetrics injects runtime handshake stats for tests.
+func (m *MemoryBackend) SetPeerMetrics(iface string, peers []PeerMetrics) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.devices[iface].InterfaceName == "" {
+		m.devices[iface] = DeviceConfig{InterfaceName: iface}
+	}
+	byPeer := map[string]PeerMetrics{}
+	for _, p := range peers {
+		byPeer[p.PublicKey] = p
+	}
+	m.stats[iface] = byPeer
 }
 
 func allowedStrings(nets []net.IPNet) []string {

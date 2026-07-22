@@ -80,6 +80,9 @@ func TestNetworkLifecycleSimulateActivate(t *testing.T) {
 	if opID == "" {
 		t.Fatalf("activate=%v", act)
 	}
+	if st, _ := act["state"].(string); st != "" && st != string(domain.NetworkActivating) {
+		t.Fatalf("activate should stay activating until commit, got %v", act)
+	}
 }
 
 func TestValidateTreeRejectsCycle(t *testing.T) {

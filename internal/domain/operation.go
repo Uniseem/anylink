@@ -58,6 +58,7 @@ const (
 	OpTypeRemoveLeaf          OperationType = "remove_leaf"
 	OpTypeDeleteLogicalNet    OperationType = "delete_logical_network"
 	OpTypePromoteControllerEP OperationType = "promote_controller_endpoint"
+	OpTypeRetireControllerEP  OperationType = "retire_controller_endpoint"
 )
 
 // Operation is an async controller mutation (§19 operations).

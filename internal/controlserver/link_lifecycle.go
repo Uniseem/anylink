@@ -19,25 +19,44 @@ func (lc *LinkLifecycle) OnOperationSucceeded(ctx context.Context, op *domain.Op
 		return
 	}
 	meta := operation.ParseRequestMeta(op.RequestJSON)
-	linkID := domain.PhysicalLinkID(meta.PhysicalLinkID)
-	if linkID == "" {
-		return
-	}
 	switch op.Type {
 	case domain.OpTypeCreatePhysicalLink:
-		_ = lc.Store.UpdatePhysicalLinkState(ctx, nil, linkID, domain.LinkHandshaking)
+		linkID := domain.PhysicalLinkID(meta.PhysicalLinkID)
+		if linkID != "" {
+			_ = lc.Store.UpdatePhysicalLinkState(ctx, nil, linkID, domain.LinkHandshaking)
+		}
 	case domain.OpTypeUpdateLinkEndpoint:
-		link, err := lc.Store.GetPhysicalLink(ctx, linkID)
-		if err != nil {
+		linkID := domain.PhysicalLinkID(meta.PhysicalLinkID)
+		if linkID == "" {
 			return
 		}
-		if link.State == domain.LinkUpdating {
-			_ = lc.Store.UpdatePhysicalLinkState(ctx, nil, linkID, domain.LinkInUse)
+		restore := domain.PhysicalLinkState(meta.PreviousLinkState)
+		if restore != domain.LinkReadyUnused && restore != domain.LinkInUse {
+			restore = domain.LinkReadyUnused
+			if inUse, err := lc.Store.LinkReferencedByNetwork(ctx, linkID); err == nil && inUse {
+				restore = domain.LinkInUse
+			}
 		}
+		_ = lc.Store.UpdatePhysicalLinkState(ctx, nil, linkID, restore)
 	case domain.OpTypeDeletePhysicalLink:
+		linkID := domain.PhysicalLinkID(meta.PhysicalLinkID)
+		if linkID == "" {
+			return
+		}
 		now := time.Now().UTC()
 		_ = lc.Store.ClearLinkHandshakeAcks(ctx, nil, linkID)
 		_ = lc.Store.SoftDeletePhysicalLink(ctx, nil, linkID, now)
+	case domain.OpTypeActivateLogicalNet:
+		netID := domain.LogicalNetworkID(meta.LogicalNetworkID)
+		if netID != "" {
+			_ = lc.MarkNetworkLinksInUse(ctx, netID)
+			_ = lc.Store.UpdateLogicalNetworkState(ctx, nil, netID, domain.NetworkActive)
+		}
+	case domain.OpTypeRetireControllerEP:
+		epID := domain.ControllerEndpointID(meta.ControllerEndpointID)
+		if epID != "" {
+			_ = lc.Store.SetControllerEndpointState(ctx, epID, domain.EndpointRetired)
+		}
 	}
 }
 
@@ -54,11 +73,8 @@ func (lc *LinkLifecycle) OnParticipantPrepared(ctx context.Context, op *domain.O
 	if err != nil {
 		return
 	}
-	switch link.State {
-	case domain.LinkPreparingListener:
-		if nodeID == link.ListenerNodeID {
-			_ = lc.Store.UpdatePhysicalLinkState(ctx, nil, linkID, domain.LinkPreparingInitiator)
-		}
+	if link.State == domain.LinkPreparingListener && nodeID == link.ListenerNodeID {
+		_ = lc.Store.UpdatePhysicalLinkState(ctx, nil, linkID, domain.LinkPreparingInitiator)
 	}
 }
 

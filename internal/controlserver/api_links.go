@@ -151,13 +151,21 @@ func (s *Server) handlePatchPhysicalLinkEndpoint(w http.ResponseWriter, r *http.
 	}
 	ctx := r.Context()
 	if link.State == domain.LinkReadyUnused || link.State == domain.LinkInUse {
+		prev := string(link.State)
 		reqJSON, _ := json.Marshal(map[string]string{
-			"physical_link_id":  string(id),
-			"initiator_node_id": string(link.InitiatorNodeID),
-			"listener_node_id":  string(link.ListenerNodeID),
+			"physical_link_id":    string(id),
+			"initiator_node_id":   string(link.InitiatorNodeID),
+			"listener_node_id":    string(link.ListenerNodeID),
+			"previous_link_state": prev,
 		})
-		_ = s.cfg.Store.UpdatePhysicalLinkEndpoint(ctx, nil, id, ep)
-		_ = s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkUpdating)
+		if err := s.cfg.Store.UpdatePhysicalLinkEndpoint(ctx, nil, id, ep); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		if err := s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkUpdating); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
 		orch, err := s.orchestrator()
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -165,10 +173,12 @@ func (s *Server) handlePatchPhysicalLinkEndpoint(w http.ResponseWriter, r *http.
 		}
 		opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeUpdateLinkEndpoint, string(reqJSON))
 		if err != nil {
+			_ = s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.PhysicalLinkState(prev))
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		link.Endpoint = ep
+		link.State = domain.LinkUpdating
 		writeJSON(w, http.StatusOK, map[string]any{"link": link, "operation_id": opID})
 		return
 	}
@@ -205,16 +215,29 @@ func (s *Server) handleDeletePhysicalLink(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, errConflict(apperror.LinkInUse, "link referenced by network"))
 		return
 	}
-	now := time.Now().UTC()
-	if err := s.cfg.Store.ClearLinkHandshakeAcks(ctx, nil, id); err != nil {
+	if err := s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkDeleting); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if err := s.cfg.Store.SoftDeletePhysicalLink(ctx, nil, id, now); err != nil {
+	orch, err := s.orchestrator()
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	reqJSON, _ := json.Marshal(map[string]string{
+		"physical_link_id":  string(id),
+		"initiator_node_id": string(link.InitiatorNodeID),
+		"listener_node_id":  string(link.ListenerNodeID),
+	})
+	opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeDeletePhysicalLink, string(reqJSON))
+	if err != nil {
+		_ = s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, link.State)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"operation_id": opID, "state": domain.LinkDeleting,
+	})
 }
 
 func (s *Server) handlePreparePhysicalLink(w http.ResponseWriter, r *http.Request) {

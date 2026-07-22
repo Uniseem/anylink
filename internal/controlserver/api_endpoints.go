@@ -123,16 +123,33 @@ func (s *Server) handleRetireControllerEndpoint(w http.ResponseWriter, r *http.R
 		return
 	}
 	id := domain.ControllerEndpointID(r.PathValue("id"))
-	if err := s.cfg.Store.SetControllerEndpointState(r.Context(), id, domain.EndpointRetiring); err != nil {
+	ctx := r.Context()
+	ep, err := s.cfg.Store.GetControllerEndpoint(ctx, id)
+	if err != nil {
+		writeAPIError(w, errNotFound("endpoint not found"))
+		return
+	}
+	if ep.State == domain.EndpointRetired || ep.State == domain.EndpointRetiring {
+		writeJSON(w, http.StatusOK, map[string]any{"state": ep.State})
+		return
+	}
+	if err := s.cfg.Store.SetControllerEndpointState(ctx, id, domain.EndpointRetiring); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	orch, _ := s.orchestrator()
+	orch, err := s.orchestrator()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	reqJSON, _ := json.Marshal(map[string]string{"controller_endpoint_id": string(id)})
-	_, _ = PublishAndStart(r.Context(), s.cfg.Store, orch, domain.OpTypePromoteControllerEP, string(reqJSON))
-	if err := s.cfg.Store.SetControllerEndpointState(r.Context(), id, domain.EndpointRetired); err != nil {
+	opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeRetireControllerEP, string(reqJSON))
+	if err != nil {
+		_ = s.cfg.Store.SetControllerEndpointState(ctx, id, ep.State)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"operation_id": opID, "state": domain.EndpointRetiring,
+	})
 }

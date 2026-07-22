@@ -31,7 +31,6 @@ Type=simple
 ExecStart=%s run --data-dir %s
 Restart=on-failure
 RestartSec=5
-Environment=WIREMESH_ADMIN_PASSWORD=change-me
 
 [Install]
 WantedBy=multi-user.target
