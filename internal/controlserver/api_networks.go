@@ -251,13 +251,28 @@ func (s *Server) handleDeleteLogicalNetwork(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	id := domain.LogicalNetworkID(r.PathValue("id"))
-	if err := s.cfg.Store.UpdateLogicalNetworkState(r.Context(), nil, id, domain.NetworkDeleted); err != nil {
+	ctx := r.Context()
+	net, err := s.cfg.Store.GetLogicalNetwork(ctx, id)
+	if err != nil {
+		writeAPIError(w, errNotFound("network not found"))
+		return
+	}
+	if err := s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkDeleted); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	orch, _ := s.orchestrator()
+	orch, err := s.orchestrator()
+	if err != nil {
+		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id)})
-	_, _ = PublishAndStart(r.Context(), s.cfg.Store, orch, domain.OpTypeDeleteLogicalNet, string(reqJSON))
+	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeDeleteLogicalNet, string(reqJSON)); err != nil {
+		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

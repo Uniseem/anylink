@@ -41,8 +41,11 @@ func LoadPrivate(path string) (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	raw, err := hex.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(raw) != ed25519.PrivateKeySize {
+	if err != nil {
 		return nil, err
+	}
+	if len(raw) != ed25519.PrivateKeySize {
+		return nil, fmt.Errorf("sign: bad private key length %d", len(raw))
 	}
 	return ed25519.PrivateKey(raw), nil
 }
@@ -54,8 +57,11 @@ func LoadPublic(path string) (ed25519.PublicKey, error) {
 		return nil, err
 	}
 	raw, err := hex.DecodeString(strings.TrimSpace(string(b)))
-	if err != nil || len(raw) != ed25519.PublicKeySize {
+	if err != nil {
 		return nil, err
+	}
+	if len(raw) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("sign: bad public key length %d", len(raw))
 	}
 	return ed25519.PublicKey(raw), nil
 }

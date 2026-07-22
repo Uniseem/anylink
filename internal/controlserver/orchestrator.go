@@ -148,6 +148,10 @@ func (o *Orchestrator) commandForOperation(ctx context.Context, nodeID domain.No
 }
 
 func (o *Orchestrator) commandForRollback(ctx context.Context, nodeID domain.NodeID, op *domain.Operation, part *domain.OperationParticipant) (*domain.ConfigCommand, error) {
+	if part.Phase == domain.PhaseRolledBack || part.Phase == domain.PhaseFailed {
+		o.tryFinishRollback(ctx, op.ID)
+		return &domain.ConfigCommand{OperationID: op.ID, Action: domain.ConfigCmdCommit}, nil
+	}
 	meta := operation.ParseRequestMeta(op.RequestJSON)
 	phases := o.participantPhaseMap(ctx, op.ID)
 	order := operation.RollbackOrder(meta.ActivationOrder)
@@ -171,9 +175,21 @@ func (o *Orchestrator) commandForRollback(ctx context.Context, nodeID domain.Nod
 	if node == nil {
 		return cmd, nil
 	}
-	prev := node.AppliedConfigVersion
+	current := node.DesiredConfigVersion
+	if current == 0 {
+		current = node.AppliedConfigVersion
+	}
+	prev, err := o.Store.PreviousActiveConfigVersion(ctx, nodeID, current)
+	if err != nil {
+		return cmd, err
+	}
 	if prev == 0 {
-		prev = 1
+		prev = node.AppliedConfigVersion
+	}
+	if prev == 0 || prev == current {
+		// Nothing meaningful to restore; mark rolled back so the op can finish.
+		_ = o.Store.UpdateParticipantPhase(ctx, nil, op.ID, nodeID, domain.PhaseRolledBack, "")
+		return &domain.ConfigCommand{OperationID: op.ID, Action: domain.ConfigCmdCommit}, nil
 	}
 	raw, hash, err := o.Store.GetNodeConfig(ctx, nodeID, prev)
 	if err != nil {
@@ -249,6 +265,13 @@ func (o *Orchestrator) tryFinishRollback(ctx context.Context, opID domain.Operat
 	}
 	if !allDone {
 		return
+	}
+	for _, p := range parts {
+		node, _ := o.Store.GetNode(ctx, p.NodeID)
+		if node == nil || node.DesiredConfigVersion == 0 {
+			continue
+		}
+		_ = o.Store.RevertPreparedConfig(ctx, nil, p.NodeID, node.DesiredConfigVersion)
 	}
 	_ = o.Store.UpdateOperationState(ctx, nil, opID, domain.OpRolledBack, `{}`)
 }
@@ -340,12 +363,16 @@ func (o *Orchestrator) RollbackOperation(ctx context.Context, opID domain.Operat
 		return err
 	}
 	for _, p := range parts {
-		if p.Phase == domain.PhasePending || p.Phase == domain.PhasePrepared {
-			node, _ := o.Store.GetNode(ctx, p.NodeID)
-			if node != nil {
-				_ = o.Store.RevertPreparedConfig(ctx, nil, p.NodeID, node.DesiredConfigVersion)
-			}
+		if p.Phase != domain.PhasePending {
+			continue
 		}
+		// Agent never prepared; drop prepared desired pointer and finish locally.
+		node, _ := o.Store.GetNode(ctx, p.NodeID)
+		if node != nil {
+			_ = o.Store.RevertPreparedConfig(ctx, nil, p.NodeID, node.DesiredConfigVersion)
+		}
+		_ = o.Store.UpdateParticipantPhase(ctx, nil, opID, p.NodeID, domain.PhaseRolledBack, "")
 	}
+	o.tryFinishRollback(ctx, opID)
 	return nil
 }
