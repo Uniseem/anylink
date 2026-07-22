@@ -23,6 +23,9 @@ func TestWebUIResponsiveLayoutContracts(t *testing.T) {
 		`overflow-wrap: anywhere;`,
 		`@media (max-width: 760px)`,
 		`<h1>WireMesh 控制台</h1>`,
+		`id="install-guide"`,
+		`function copyInstallCommand()`,
+		`typeof value.install_command === 'string'`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("web UI is missing responsive contract %q", want)

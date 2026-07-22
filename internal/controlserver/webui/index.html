@@ -293,6 +293,33 @@
     .output-panel .panel-header { margin: 0; padding: 18px; border-bottom: 1px solid var(--border); }
     .output-actions { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
 
+    .install-guide {
+      border-bottom: 1px solid var(--border);
+      padding: 18px;
+      background: var(--primary-soft);
+    }
+
+    .install-guide[hidden] { display: none; }
+    .install-guide-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+    .install-guide h3 { margin: 0 0 3px; font-size: 0.98rem; }
+    .install-guide p { margin: 0; color: var(--muted); font-size: 0.78rem; }
+    .arch-badge { flex: 0 0 auto; border-radius: 999px; padding: 0.3rem 0.58rem; background: #dbe7ff; color: #234da9; font-size: 0.7rem; font-weight: 800; }
+
+    .command-field {
+      width: 100%;
+      min-height: 132px;
+      resize: vertical;
+      border-color: #b9c9e8;
+      background: #fff;
+      font: 0.72rem/1.55 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .install-guide-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .install-expiry { color: var(--warning); font-size: 0.72rem; font-weight: 650; overflow-wrap: anywhere; }
+    .output-panel.has-install-command pre { min-height: 190px; max-height: 300px; }
+
     pre {
       width: 100%;
       max-width: 100%;
@@ -332,7 +359,9 @@
       .activation-card { grid-column: auto; }
       fieldset, .panel { padding: 15px; }
       .output-panel .panel-header { padding: 15px; }
+      .install-guide { padding: 15px; }
       pre { min-height: 280px; padding: 15px; font-size: 0.72rem; }
+      .output-panel.has-install-command pre { min-height: 160px; }
     }
 
     @media (max-width: 460px) {
@@ -459,6 +488,20 @@
             <button type="button" class="quiet" onclick="clearOutput()">清空</button>
           </div>
         </div>
+        <section id="install-guide" class="install-guide" aria-labelledby="install-guide-title" hidden>
+          <div class="install-guide-header">
+            <div>
+              <h3 id="install-guide-title">在目标 Linux 节点执行</h3>
+              <p>复制下面的完整命令，粘贴到要加入 WireMesh 的服务器终端中。</p>
+            </div>
+            <span id="install-arch" class="arch-badge">Linux</span>
+          </div>
+          <label class="field" for="install-command"><span>一次性安装命令</span><textarea id="install-command" class="command-field" readonly spellcheck="false"></textarea></label>
+          <div class="install-guide-actions">
+            <button id="copy-install-command" type="button" class="primary" onclick="copyInstallCommand()">复制安装命令</button>
+            <span id="install-expiry" class="install-expiry"></span>
+          </div>
+        </section>
         <pre id="out" tabindex="0">{}</pre>
       </aside>
     </main>
@@ -470,21 +513,72 @@
     function setOutput(value, label) {
       document.getElementById('out').textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
       document.getElementById('output-meta').textContent = (label || '已更新') + ' · ' + new Date().toLocaleTimeString();
+      showInstallGuide(value);
+    }
+
+    function showInstallGuide(value) {
+      const guide = document.getElementById('install-guide');
+      const panel = document.querySelector('.output-panel');
+      const command = value && typeof value === 'object' && typeof value.install_command === 'string'
+        ? value.install_command
+        : '';
+      guide.hidden = !command;
+      panel.classList.toggle('has-install-command', Boolean(command));
+      if (!command) return;
+      document.getElementById('install-command').value = command;
+      const bundle = value.bundle || {};
+      document.getElementById('install-arch').textContent = bundle.bootstrap_arch || 'Linux';
+      const expiresAt = value.expires_at ? new Date(value.expires_at) : null;
+      document.getElementById('install-expiry').textContent = expiresAt && !Number.isNaN(expiresAt.getTime())
+        ? '请在 ' + expiresAt.toLocaleString() + ' 前执行；命令仅可使用一次。'
+        : '该命令仅可使用一次，请勿分享。';
     }
 
     function clearOutput() {
       document.getElementById('out').textContent = '{}';
       document.getElementById('output-meta').textContent = '已清空';
+      showInstallGuide(null);
+    }
+
+    async function copyText(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+      const fallback = document.createElement('textarea');
+      fallback.value = text;
+      fallback.style.position = 'fixed';
+      fallback.style.opacity = '0';
+      document.body.appendChild(fallback);
+      fallback.select();
+      const copied = document.execCommand('copy');
+      fallback.remove();
+      if (!copied) throw new Error('copy unavailable');
     }
 
     async function copyOutput() {
       const text = document.getElementById('out').textContent;
       try {
-        await navigator.clipboard.writeText(text);
+        await copyText(text);
         document.getElementById('output-meta').textContent = '已复制到剪贴板';
       } catch {
         document.getElementById('output-meta').textContent = '复制失败，请手动选择文本';
       }
+    }
+
+    async function copyInstallCommand() {
+      const command = document.getElementById('install-command').value;
+      const button = document.getElementById('copy-install-command');
+      try {
+        await copyText(command);
+        button.textContent = '已复制，去节点终端粘贴';
+        document.getElementById('output-meta').textContent = '安装命令已复制';
+      } catch {
+        document.getElementById('install-command').focus();
+        document.getElementById('install-command').select();
+        button.textContent = '请手动复制已选内容';
+      }
+      window.setTimeout(() => { button.textContent = '复制安装命令'; }, 3500);
     }
 
     function togglePassword() {
