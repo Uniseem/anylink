@@ -16,6 +16,10 @@ import (
 )
 
 func (s *Server) nodeFromRequest(r *http.Request) (domain.NodeID, *x509.Certificate, error) {
+	if s.cfg.DisableTLS {
+		// Running behind reverse proxy — agent mTLS is not available on this listener.
+		return "", nil, errAgentUnauthorized
+	}
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return "", nil, errAgentUnauthorized
 	}

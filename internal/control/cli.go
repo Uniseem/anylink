@@ -87,10 +87,11 @@ func runControlRun(args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", DefaultDataDir, "controller data directory")
 	listenAddr := fs.String("listen", "", "listen address (default :listen-port from identity)")
+	disableTLS := fs.Bool("disable-tls", false, "serve plain HTTP instead of HTTPS (for reverse proxy setups)")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
-	if err := Run(RunConfig{DataDir: *dataDir, ListenAddr: *listenAddr}); err != nil {
+	if err := Run(RunConfig{DataDir: *dataDir, ListenAddr: *listenAddr, DisableTLS: *disableTLS}); err != nil {
 		_, _ = fmt.Fprintln(stderr, err.Error())
 		return 1
 	}

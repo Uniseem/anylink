@@ -47,6 +47,7 @@ type Config struct {
 	CAKeyPEM   []byte
 	LeafCert   tls.Certificate
 	CmdPub     []byte
+	DisableTLS bool
 }
 
 // Server is the controller HTTPS server.
@@ -283,11 +284,18 @@ func (s *Server) ServerTLSConfig() *tls.Config {
 }
 
 // ListenAndServe starts TLS HTTPS until ctx cancelled.
+// When DisableTLS is set, serves plain HTTP (for reverse proxy setups).
 func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	if addr == "" {
 		addr = s.cfg.ListenAddr
 	}
-	ln, err := tls.Listen("tcp", addr, s.ServerTLSConfig())
+	var ln net.Listener
+	var err error
+	if s.cfg.DisableTLS {
+		ln, err = net.Listen("tcp", addr)
+	} else {
+		ln, err = tls.Listen("tcp", addr, s.ServerTLSConfig())
+	}
 	if err != nil {
 		return err
 	}

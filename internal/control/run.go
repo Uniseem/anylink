@@ -17,6 +17,7 @@ import (
 type RunConfig struct {
 	DataDir     string
 	ListenAddr  string
+	DisableTLS  bool
 	BaseContext context.Context
 }
 
@@ -63,6 +64,7 @@ func Run(cfg RunConfig) error {
 		},
 		Admin: admin, Store: st,
 		ListenAddr: addr, CACertPEM: caPEM, CAKeyPEM: caKeyPEM, LeafCert: leaf,
+		DisableTLS: cfg.DisableTLS,
 	})
 	ctx := cfg.BaseContext
 	if ctx == nil {
