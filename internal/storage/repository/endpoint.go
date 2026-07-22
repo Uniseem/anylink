@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
@@ -99,8 +100,39 @@ func (s *Store) PromoteControllerEndpoint(ctx context.Context, id domain.Control
 	})
 }
 
+// RestoreControllerEndpointStates rolls an endpoint lifecycle mutation back as
+// one transaction when publishing the corresponding agent configuration fails.
+func (s *Store) RestoreControllerEndpointStates(ctx context.Context, states map[domain.ControllerEndpointID]domain.ControllerEndpointState) error {
+	return s.WithTx(ctx, func(tx *sql.Tx) error {
+		for id, state := range states {
+			if _, err := exec(ctx, tx, s.DB, `UPDATE controller_endpoints SET state=? WHERE id=?`, state, id); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
 // SetControllerEndpointState updates endpoint state.
 func (s *Store) SetControllerEndpointState(ctx context.Context, id domain.ControllerEndpointID, state domain.ControllerEndpointState) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE controller_endpoints SET state=? WHERE id=?`, state, id)
 	return err
+}
+
+// UpdatePrimaryControllerEndpointAddress repairs an unusable legacy primary
+// address during controller upgrade. Normal endpoint changes use lifecycle APIs.
+func (s *Store) UpdatePrimaryControllerEndpointAddress(ctx context.Context, scheme, host string, port uint16) error {
+	res, err := s.DB.ExecContext(ctx, `UPDATE controller_endpoints SET scheme=?, host=?, port=? WHERE state=?`,
+		scheme, host, port, domain.EndpointActivePrimary)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return fmt.Errorf("repository: expected one active primary endpoint, updated %d", n)
+	}
+	return nil
 }

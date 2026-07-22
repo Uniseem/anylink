@@ -1,12 +1,32 @@
 package domain_test
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/apperror"
 	"github.com/FengYuchen1314/anylink/internal/domain"
 )
+
+func TestAPIEntitiesUseStableLowercaseJSONFields(t *testing.T) {
+	raw, err := json.Marshal(domain.Node{ID: "node-a", Name: "a", State: domain.NodeOnlineUnlinked})
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, `"id":"node-a"`) || strings.Contains(text, `"ID"`) {
+		t.Fatalf("unstable node wire format: %s", text)
+	}
+	linkRaw, err := json.Marshal(domain.PhysicalLink{ID: "link-a", Endpoint: domain.Endpoint{Host: "example.test", Port: 51820}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(linkRaw), `"initiator_node_id"`) || !strings.Contains(string(linkRaw), `"endpoint":{"host":"example.test","port":51820}`) {
+		t.Fatalf("unstable link wire format: %s", linkRaw)
+	}
+}
 
 func node(id string, transport string, state domain.NodeState) *domain.Node {
 	return &domain.Node{
@@ -74,6 +94,11 @@ func TestValidateEndpoint(t *testing.T) {
 	}
 	if domain.ErrCode(domain.ValidateEndpoint(domain.Endpoint{Host: "x", Port: 0})) != apperror.InvalidPort {
 		t.Fatal("port")
+	}
+	for _, host := range []string{"0.0.0.0", "*.example.test", "bad_label.example", "-bad.example"} {
+		if err := domain.ValidateEndpoint(domain.Endpoint{Host: host, Port: 51820}); err == nil {
+			t.Fatalf("accepted invalid endpoint host %q", host)
+		}
 	}
 }
 
@@ -162,6 +187,17 @@ func TestOperationAndEndpointStatesParse(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := domain.ParsePhysicalLinkState("ready_unused"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestValidateLogicalNetworkCIDRRequiresCanonicalIPv4Pool(t *testing.T) {
+	for _, cidr := range []string{"2001:db8::/64", "10.0.0.1/24", "10.0.0.0/31", "not-a-cidr"} {
+		if err := domain.ValidateLogicalNetworkCIDR(cidr, nil); err == nil {
+			t.Fatalf("accepted %q", cidr)
+		}
+	}
+	if err := domain.ValidateLogicalNetworkCIDR("10.0.0.0/24", nil); err != nil {
 		t.Fatal(err)
 	}
 }

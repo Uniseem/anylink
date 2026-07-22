@@ -23,6 +23,7 @@ import (
 type Orchestrator struct {
 	Store   *repository.Store
 	SignKey ed25519.PrivateKey
+	DataDir string
 }
 
 func (o *Orchestrator) signConfig(raw []byte) string {
@@ -34,18 +35,38 @@ func (o *Orchestrator) signConfig(raw []byte) string {
 
 // StartConfigOperation stores prepared configs and opens an operation.
 func (o *Orchestrator) StartConfigOperation(ctx context.Context, opType domain.OperationType, reqJSON string, configs map[domain.NodeID]*domain.DesiredConfig, order []domain.NodeID) (domain.OperationID, error) {
+	if len(order) != len(configs) {
+		return "", fmt.Errorf("controlserver: activation order/config participant mismatch")
+	}
+	seen := make(map[domain.NodeID]struct{}, len(order))
+	for _, nodeID := range order {
+		if configs[nodeID] == nil {
+			return "", fmt.Errorf("controlserver: missing desired config for participant %s", nodeID)
+		}
+		if _, duplicate := seen[nodeID]; duplicate {
+			return "", fmt.Errorf("controlserver: duplicate operation participant %s", nodeID)
+		}
+		seen[nodeID] = struct{}{}
+	}
 	meta := operation.ParseRequestMeta(reqJSON)
 	meta.ActivationOrder = order
 	reqJSON = operation.EncodeRequestMeta(meta)
 
 	opID := domain.OperationID("op-" + uuid.NewString())
 	now := time.Now().UTC()
-	return opID, o.Store.WithTx(ctx, func(tx *sql.Tx) error {
+	state := domain.OpPreparing
+	if len(order) == 0 {
+		state = domain.OpSucceeded
+	}
+	err := o.Store.WithTx(ctx, func(tx *sql.Tx) error {
+		if err := o.Store.EnsureNoOpenOperationsTx(ctx, tx, order); err != nil {
+			return err
+		}
 		if err := o.Store.PublishPreparedConfigsTx(ctx, tx, configs); err != nil {
 			return err
 		}
 		if err := o.Store.InsertOperation(ctx, tx, domain.Operation{
-			ID: opID, Type: opType, State: domain.OpPreparing,
+			ID: opID, Type: opType, State: state,
 			RequestJSON: reqJSON, CreatedAt: now, UpdatedAt: now,
 		}); err != nil {
 			return err
@@ -59,6 +80,15 @@ func (o *Orchestrator) StartConfigOperation(ctx context.Context, opType domain.O
 		}
 		return nil
 	})
+	if err != nil {
+		return "", err
+	}
+	if len(order) == 0 {
+		(&LinkLifecycle{Store: o.Store, DataDir: o.DataDir}).OnOperationSucceeded(ctx, &domain.Operation{
+			ID: opID, Type: opType, State: state, RequestJSON: reqJSON, CreatedAt: now, UpdatedAt: now,
+		})
+	}
+	return opID, nil
 }
 
 // HeartbeatCommand decides the next config command for a node.
@@ -159,7 +189,12 @@ func (o *Orchestrator) commandForOperation(ctx context.Context, nodeID domain.No
 }
 
 func (o *Orchestrator) commandForRollback(ctx context.Context, nodeID domain.NodeID, op *domain.Operation, part *domain.OperationParticipant) (*domain.ConfigCommand, error) {
-	if part.Phase == domain.PhaseRolledBack || part.Phase == domain.PhaseFailed {
+	if part.Phase == domain.PhasePending {
+		_ = o.Store.UpdateParticipantPhase(ctx, nil, op.ID, nodeID, domain.PhaseRolledBack, "")
+		o.tryFinishRollback(ctx, op.ID)
+		return &domain.ConfigCommand{OperationID: op.ID, Action: domain.ConfigCmdCommit}, nil
+	}
+	if part.Phase == domain.PhaseRolledBack {
 		o.tryFinishRollback(ctx, op.ID)
 		return &domain.ConfigCommand{OperationID: op.ID, Action: domain.ConfigCmdCommit}, nil
 	}
@@ -169,7 +204,7 @@ func (o *Orchestrator) commandForRollback(ctx context.Context, nodeID domain.Nod
 	var target domain.NodeID
 	for _, id := range order {
 		ph := phases[id]
-		if ph == domain.PhaseCommitted || ph == domain.PhaseActivating || ph == domain.PhasePrepared {
+		if ph == domain.PhaseCommitted || ph == domain.PhaseActivating || ph == domain.PhasePrepared || ph == domain.PhaseFailed {
 			target = id
 			break
 		}
@@ -248,7 +283,7 @@ func (o *Orchestrator) tryFinishOperation(ctx context.Context, opID domain.Opera
 	}
 	if err := o.Store.WithTx(ctx, func(tx *sql.Tx) error {
 		for _, p := range parts {
-			node, _ := o.Store.GetNode(ctx, p.NodeID)
+			node, _ := o.Store.GetNodeTx(ctx, tx, p.NodeID)
 			if node == nil {
 				continue
 			}
@@ -263,14 +298,14 @@ func (o *Orchestrator) tryFinishOperation(ctx context.Context, opID domain.Opera
 	}); err != nil {
 		return
 	}
-	(&LinkLifecycle{Store: o.Store}).OnOperationSucceeded(ctx, op)
+	(&LinkLifecycle{Store: o.Store, DataDir: o.DataDir}).OnOperationSucceeded(ctx, op)
 }
 
 func (o *Orchestrator) tryFinishRollback(ctx context.Context, opID domain.OperationID) {
 	parts, _ := o.Store.ListOperationParticipants(ctx, opID)
 	allDone := len(parts) > 0
 	for _, p := range parts {
-		if p.Phase != domain.PhaseRolledBack && p.Phase != domain.PhaseFailed {
+		if p.Phase != domain.PhaseRolledBack {
 			allDone = false
 			break
 		}
@@ -286,6 +321,9 @@ func (o *Orchestrator) tryFinishRollback(ctx context.Context, opID domain.Operat
 		_ = o.Store.RevertPreparedConfig(ctx, nil, p.NodeID, node.DesiredConfigVersion)
 	}
 	_ = o.Store.UpdateOperationState(ctx, nil, opID, domain.OpRolledBack, `{}`)
+	if op, err := o.Store.GetOperation(ctx, opID); err == nil && op != nil {
+		(&LinkLifecycle{Store: o.Store, DataDir: o.DataDir}).OnOperationRolledBack(ctx, op)
+	}
 }
 
 // HandleAgentPhase updates participant tracking from heartbeat reports.
@@ -295,6 +333,23 @@ func (o *Orchestrator) HandleAgentPhase(ctx context.Context, nodeID domain.NodeI
 	}
 	lc := &LinkLifecycle{Store: o.Store}
 	op, _ := o.Store.GetOperation(ctx, opID)
+	if op == nil || op.State.IsTerminal() {
+		return nil
+	}
+	participants, err := o.Store.ListOperationParticipants(ctx, opID)
+	if err != nil {
+		return err
+	}
+	isParticipant := false
+	for _, participant := range participants {
+		if participant.NodeID == nodeID {
+			isParticipant = true
+			break
+		}
+	}
+	if !isParticipant {
+		return fmt.Errorf("controlserver: node %s is not a participant in operation %s", nodeID, opID)
+	}
 	switch phase {
 	case domain.AgentTxPrepared:
 		if err := o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhasePrepared, ""); err != nil {
@@ -311,7 +366,13 @@ func (o *Orchestrator) HandleAgentPhase(ctx context.Context, nodeID domain.NodeI
 		o.tryFinishOperation(ctx, opID)
 		return nil
 	case domain.AgentTxRollingBack:
-		if err := o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhaseRolledBack, ""); err != nil {
+		if err := o.beginRollbackFromAgent(ctx, op, nodeID, domain.PhaseRolledBack, ""); err != nil {
+			return err
+		}
+		o.tryFinishRollback(ctx, opID)
+		return nil
+	case domain.AgentTxFailed:
+		if err := o.beginRollbackFromAgent(ctx, op, nodeID, domain.PhaseFailed, "agent apply/rollback failed"); err != nil {
 			return err
 		}
 		o.tryFinishRollback(ctx, opID)
@@ -320,6 +381,29 @@ func (o *Orchestrator) HandleAgentPhase(ctx context.Context, nodeID domain.NodeI
 		_ = version
 		return nil
 	}
+}
+
+func (o *Orchestrator) beginRollbackFromAgent(ctx context.Context, op *domain.Operation, reportingNode domain.NodeID, reportingPhase domain.ParticipantPhase, errorCode string) error {
+	if op == nil || op.State.IsTerminal() {
+		return nil
+	}
+	parts, err := o.Store.ListOperationParticipants(ctx, op.ID)
+	if err != nil {
+		return err
+	}
+	return o.Store.WithTx(ctx, func(tx *sql.Tx) error {
+		if err := o.Store.UpdateOperationState(ctx, tx, op.ID, domain.OpRollingBack, `{}`); err != nil {
+			return err
+		}
+		for _, participant := range parts {
+			if participant.NodeID != reportingNode && participant.Phase == domain.PhasePending {
+				if err := o.Store.UpdateParticipantPhase(ctx, tx, op.ID, participant.NodeID, domain.PhaseRolledBack, ""); err != nil {
+					return err
+				}
+			}
+		}
+		return o.Store.UpdateParticipantPhase(ctx, tx, op.ID, reportingNode, reportingPhase, errorCode)
+	})
 }
 
 // PublishAndStart compiles, validates mixed-state prefixes, and begins a config operation.

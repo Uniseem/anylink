@@ -88,6 +88,10 @@ func SaveControllerEndpoints(dataDir string, urls []string) error {
 	if root == "" {
 		root = DefaultDataDir
 	}
+	urls, err := normalizeControllerEndpoints(urls)
+	if err != nil {
+		return err
+	}
 	id, err := loadIdentity(root)
 	if err != nil {
 		return err
@@ -102,7 +106,7 @@ func SaveControllerEndpoints(dataDir string, urls []string) error {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(path, b, 0o600)
+		return writeAtomic(path, b, 0o600)
 	}
 	return fmt.Errorf("agent: identity not found under %s", root)
 }

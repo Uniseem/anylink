@@ -1,146 +1,140 @@
 # WireMesh
 
-集中式 WireGuard 多节点编排系统 — 树形逻辑网络、手工物理链路、控制器编译路由下发。
+集中式 WireGuard 多节点编排系统：控制器负责节点注册、物理链路、树形逻辑网络、路由编译、事务下发和 Web 管理；业务流量不经过控制器。
 
-## 架构
+## 组件
 
-```
-┌──────────────────────┐
-│  wiremesh-control    │  HTTPS API (mTLS) · SQLite · 路由编译 · 事务编排
-├──────────────────────┤
-│  wiremesh-agent      │  部署在每个节点 · 心跳 · 配置接收 · WireGuard 管理
-├──────────────────────┤
-│  wiremesh-bootstrap  │  节点一键安装 · 自动注册 · 加入引导
-└──────────────────────┘
-```
+- `wiremesh-control`：HTTPS/mTLS API、Web UI、SQLite、配置编译和事务编排。
+- `wiremesh-bootstrap`：一次性节点加入程序，校验控制器和发布资产后注册节点。
+- `wiremesh-agent`：节点常驻服务，负责心跳、WireGuard、路由和防火墙状态。
 
-- Controller 通过 SPIFFE mTLS 认证节点，签发 Ed25519 签名配置
-- 物理链路手工指定（initiator / listener），Agent 自动建立 WireGuard 隧道
-- 逻辑网络基于树形拓扑验证，控制器编译全网路由表后下发
-- 配置变更为两阶段事务（PREPARE → ACTIVATE → COMMIT），支持回滚
+## 安装控制器
 
-## 快速开始
-
-### 1. 安装 Controller
+控制器安装需要 Linux、systemd、root 权限，以及 amd64 或 arm64 架构。安装器会下载控制器和两种架构的节点资产、校验 `SHA256SUMS`、创建独立系统用户、启动服务并执行 HTTPS 健康检查。
 
 ```bash
-# 设置管理员密码并安装
-curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/install-control.sh | \
-  sudo WIREMESH_ADMIN_PASSWORD='your-secure-password' bash
-
-# 可选：自定义端口和监听地址
-curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/install-control.sh | \
-  sudo WIREMESH_ADMIN_PASSWORD='your-secure-password' \
-  WIREMESH_LISTEN_HOST='0.0.0.0' \
-  WIREMESH_LISTEN_PORT='8443' bash
+curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/install-control.sh \
+  | sudo WIREMESH_PUBLIC_URL='https://control.example.com:8443' bash
 ```
 
-环境变量：
+未通过 `WIREMESH_ADMIN_PASSWORD` 传入管理员密码时，安装器会从终端安全地交互读取。自动化安装可以使用：
 
-| 变量 | 默认值 | 说明 |
+```bash
+curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/install-control.sh \
+  | sudo WIREMESH_PUBLIC_URL='https://203.0.113.10:8443' \
+      WIREMESH_ADMIN_PASSWORD='replace-with-a-strong-password' bash
+```
+
+主要环境变量：
+
+| 变量 | 默认值 | 用途 |
 |---|---|---|
-| `WIREMESH_DATA_DIR` | `/var/lib/wiremesh-control` | 数据目录 |
-| `WIREMESH_LISTEN_HOST` | `hostname -f` | 监听地址 |
-| `WIREMESH_LISTEN_PORT` | `8443` | HTTPS 端口 |
-| `WIREMESH_ADMIN_PASSWORD` | _必填_ | 管理员密码 |
-| `WIREMESH_VERSION` | `latest` | 版本号 |
+| `WIREMESH_DATA_DIR` | `/var/lib/wiremesh-control` | 控制器数据目录 |
+| `WIREMESH_LISTEN_PORT` | `8443` | 本机原生 HTTPS 端口 |
+| `WIREMESH_LISTEN_ADDR` | `:8443` | 本机原生 HTTPS 监听地址 |
+| `WIREMESH_PUBLIC_URL` | 自动探测主机名/IP | Agent 实际访问的公网 HTTPS 地址 |
+| `WIREMESH_PROXY_LISTEN` | 空 | 可选的本机 HTTP UI 反代入口，例如 `127.0.0.1:8080` |
+| `WIREMESH_VERSION` | `latest` | GitHub Release 版本 |
+| `WIREMESH_ADMIN_PASSWORD` | 交互读取 | 首次安装的管理员密码 |
 
-安装后自动启用 systemd，检查运行状态：
+`WIREMESH_LISTEN_ADDR` 是本机绑定地址，`WIREMESH_PUBLIC_URL` 是节点可达地址，二者不要混用。公开 URL 中的主机名/IP 会写入控制器证书；不能使用 `0.0.0.0` 作为公开地址。
+
+安装或升级后检查：
 
 ```bash
 systemctl status wiremesh-control
-curl -k https://localhost:8443/healthz
+curl --cacert /var/lib/wiremesh-control/identity/ca.crt.pem \
+  https://localhost:8443/healthz
 ```
 
-### 2. 创建 Join Token（添加节点）
+再次运行同版本或新版本安装器会保留 CA、管理员、数据库和节点身份，只更新二进制、节点发布资产与 systemd 单元。
+
+## Web UI 与反向代理
+
+默认 UI 与 Agent 共用原生 HTTPS 端口：`https://control.example.com:8443/`。证书由 WireMesh 网络 CA 签发，浏览器首次访问时需要显式信任该 CA。
+
+如果希望由 nginx、Caddy 或 Lucky 使用公网证书提供 UI，设置一个仅监听 loopback 的 HTTP 上游：
 
 ```bash
-# 获取 join token
-TOKEN=$(curl -sk -H "Authorization: Bearer your-secure-password" \
-  -X POST https://localhost:8443/api/v1/join-tokens | tee /dev/stderr | \
-  python3 -c "import sys,json; print(json.load(sys.stdin)['install_command'])")
-
-echo "$TOKEN"
+curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/install-control.sh \
+  | sudo WIREMESH_PUBLIC_URL='https://control.example.com:8443' \
+      WIREMESH_PROXY_LISTEN='127.0.0.1:8080' bash
 ```
 
-如果控制器在其他机器上，把 `localhost` 换成控制器 IP。
+反向代理把 UI 请求转发到 `http://127.0.0.1:8080`。该端口不会提供 Agent、Bootstrap 或发布资产接口；Agent 始终通过 `WIREMESH_PUBLIC_URL` 连接原生 HTTPS/mTLS 端口。不要使用旧的 `WIREMESH_DISABLE_TLS`：它会破坏 Agent mTLS，现已明确拒绝。
 
-### 3. 在节点上执行加入
+## 添加节点
 
-在目标节点上运行上一步输出的 `install_command`（一行 curl | bash 命令），bootstrap 会自动下载 agent 二进制并注册节点。
+打开 Web UI，输入管理员密码，选择节点架构后点击“生成节点安装命令”。命令会：
 
-### 4. 查看节点
+1. 从控制器下载对应架构的 Bootstrap；
+2. 校验 Bootstrap SHA-256；
+3. 使用 Join Bundle 中的 CA 指纹校验控制器；
+4. 注册节点并验证返回的节点证书；
+5. 校验签名的 Agent 发布清单和 Agent 哈希；
+6. 安装并立即启动 `wiremesh-agent.service`。
+
+也可以通过 API 生成命令：
 
 ```bash
-curl -sk -H "Authorization: Bearer your-secure-password" \
-  https://localhost:8443/api/v1/nodes
+curl --cacert /var/lib/wiremesh-control/identity/ca.crt.pem \
+  -H 'Authorization: Bearer YOUR_ADMIN_PASSWORD' \
+  -X POST 'https://localhost:8443/api/v1/join-tokens?arch=linux-amd64'
 ```
+
+`arch` 支持 `linux-amd64` 和 `linux-arm64`。Join Token 只有 15 分钟有效期且只能使用一次。
 
 ## 卸载
 
-```bash
-# 卸载控制器（保留数据目录）
-sudo curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/uninstall.sh | sudo bash -s controller
-
-# 卸载节点 agent（保留数据目录）
-sudo curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/uninstall.sh | sudo bash -s agent
-
-# 彻底清理数据目录
-sudo rm -rf /var/lib/wiremesh-control
-sudo rm -rf /var/lib/wiremesh
-```
-
-## 常见问题
-
-### sudo: unable to resolve host
-
-VPS 的 `/etc/hosts` 缺少主机名映射，不影响运行但会显示警告。消除方法：
+默认卸载会停止服务、移除 systemd 单元和运行时网络状态，但保留数据，以便重新安装恢复。
 
 ```bash
-echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts
+# 控制器
+curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/uninstall.sh \
+  | sudo bash -s -- controller
+
+# 节点 Agent
+curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/uninstall.sh \
+  | sudo bash -s -- agent
+
+# 两者
+curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/uninstall.sh \
+  | sudo bash -s -- all
 ```
 
-### systemctl 未找到
-
-如果系统没有 systemd（如 Docker 容器、WSL），`install-control.sh` 会跳过 systemd 服务安装。手动启动控制器：
+彻底删除数据需要显式 `--purge`，并会二次确认：
 
 ```bash
-sudo wiremesh-control run --data-dir /var/lib/wiremesh-control
+curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/uninstall.sh \
+  | sudo bash -s -- all --purge
 ```
+
+自动化环境还必须显式增加 `--yes`。
 
 ## 开发
 
 ```bash
-go test ./...          # 运行所有测试
-make build             # 交叉编译 linux/amd64
-make lint              # golangci-lint 检查
+go test ./...
+go test -race ./...
+go vet ./...
+make build GOOS=linux GOARCH=amd64
+make build GOOS=linux GOARCH=arm64
 ```
 
-## 仓库布局
+仓库布局：
 
-```
-cmd/
-  wiremesh-control/   控制器入口
-  wiremesh-agent/     节点 Agent 入口
-  wiremesh-bootstrap/ 节点安装入口
-internal/
-  agent/              Agent 逻辑（心跳、配置交易、WG 应用）
-  bootstrap/          节点安装引导
-  compiler/           路由编译（WireGuard 配置生成）
-  control/            CLI（init, install, publish, release, run）
-  controlserver/      HTTPS API 服务端
-  domain/             领域模型（节点、链路、网络、树、事务）
-  firewallmgr/        防火墙管理（iptables/nftables）
-  join/               Join 令牌包
-  netlinkmgr/         Linux 网络接口管理
-  operation/          事务排序与执行
-  release/            发布 manifest 与签名
-  security/           密码哈希、PKI/SPIFFE、Ed25519 签名
-  storage/            SQLite 持久化与 migration
-  wgmanager/          WireGuard 接口管理（wgctrl）
-release/              安装脚本与 manifest
+```text
+cmd/                    三个可执行程序入口
+internal/agent/         Agent 心跳、事务与配置应用
+internal/bootstrap/     节点加入与 systemd 安装
+internal/compiler/      拓扑和路由编译
+internal/control/       控制器 CLI、初始化和安装
+internal/controlserver/ HTTPS API 与 Web UI
+internal/storage/       SQLite 与仓储
+internal/wgmanager/     WireGuard 管理
+internal/netlinkmgr/    地址、路由和 sysctl 管理
+internal/firewallmgr/   nftables 隔离规则
+release/                安装、卸载与发布文件
 ```
 
-## 开源协议
-
-MIT License — 详见 [LICENSE](LICENSE)
+许可证：[MIT](LICENSE)

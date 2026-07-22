@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
@@ -18,11 +19,21 @@ func (s *Store) RecordHeartbeat(ctx context.Context, id domain.NodeID, appliedVe
 	if linked {
 		state = domain.NodeOnlineLinked
 	}
-	_, err = s.DB.ExecContext(ctx, `UPDATE nodes SET
+	res, err := s.DB.ExecContext(ctx, `UPDATE nodes SET
 		state=?, applied_config_version=?, agent_version=?, last_heartbeat_at=?
 		WHERE id=? AND deleted_at IS NULL`,
 		state, appliedVersion, agentVersion, now.UTC().Format(time.RFC3339), id)
-	return err
+	if err != nil {
+		return err
+	}
+	updated, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if updated != 1 {
+		return fmt.Errorf("repository: heartbeat node unavailable: %w", sql.ErrNoRows)
+	}
+	return nil
 }
 
 func (s *Store) nodeHasLiveLinks(ctx context.Context, id domain.NodeID) (bool, error) {

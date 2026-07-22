@@ -50,6 +50,11 @@ func VerifyArtifact(m Manifest, pub ed25519.PublicKey, arch string, blob []byte)
 	return nil
 }
 
+// VerifyManifest validates the signed descriptor without requiring artifact bytes.
+func VerifyManifest(m Manifest, pub ed25519.PublicKey) error {
+	return verifySignature(m, pub)
+}
+
 func verifySignature(m Manifest, pub ed25519.PublicKey) error {
 	if m.SchemaVersion != 1 {
 		return fmt.Errorf("release: unsupported schema")

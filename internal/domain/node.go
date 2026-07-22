@@ -54,16 +54,16 @@ func (s NodeState) IsLive() bool {
 
 // Node is a WireMesh agent (§19 nodes).
 type Node struct {
-	ID                   NodeID
-	Name                 string
-	TransportIP          string // /32 string, e.g. 100.127.0.1/32
-	WGPublicKey          string // hex
-	WGListenPort         uint16
-	State                NodeState
-	DesiredConfigVersion int64
-	AppliedConfigVersion int64
-	CreatedAt            time.Time
-	DeletedAt            *time.Time
+	ID                   NodeID     `json:"id"`
+	Name                 string     `json:"name"`
+	TransportIP          string     `json:"transport_ip"`  // /32 string, e.g. 100.127.0.1/32
+	WGPublicKey          string     `json:"wg_public_key"` // hex
+	WGListenPort         uint16     `json:"wg_listen_port"`
+	State                NodeState  `json:"state"`
+	DesiredConfigVersion int64      `json:"desired_config_version"`
+	AppliedConfigVersion int64      `json:"applied_config_version"`
+	CreatedAt            time.Time  `json:"created_at"`
+	DeletedAt            *time.Time `json:"deleted_at,omitempty"`
 }
 
 // CanCreatePhysicalLink reports whether the node may participate in link creation.

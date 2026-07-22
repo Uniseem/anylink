@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/FengYuchen1314/anylink/internal/bootstrap"
@@ -28,7 +31,7 @@ func TestNetworkLifecycleSimulateActivate(t *testing.T) {
 	root := t.TempDir()
 	pass := "test-admin-pass"
 	if err := control.Init(control.InitConfig{
-		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass,
+		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass, AssetDir: testNodeAssets(t),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +92,7 @@ func TestValidateTreeRejectsCycle(t *testing.T) {
 	root := t.TempDir()
 	pass := "x"
 	if err := control.Init(control.InitConfig{
-		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass,
+		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass, AssetDir: testNodeAssets(t),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -109,6 +112,89 @@ func TestValidateTreeRejectsCycle(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusOK {
 		t.Fatal("expected cycle rejection")
+	}
+}
+
+func TestCreateControllerEndpointReloadsAndPersistsCertificate(t *testing.T) {
+	root := t.TempDir()
+	pass := "test-admin-pass"
+	if err := control.Init(control.InitConfig{
+		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass, AssetDir: testNodeAssets(t),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	srv, _, baseURL, client := startTestServer(t, root, pass)
+	body, _ := json.Marshal(map[string]any{
+		"scheme": "https", "host": "new-control.example.test", "port": 443, "priority": 10,
+	})
+	adminPOST(t, client, baseURL+"/api/v1/controller-endpoints", pass, body)
+
+	assertHost := func(label string, pair tls.Certificate) {
+		t.Helper()
+		cert, err := x509.ParseCertificate(pair.Certificate[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cert.VerifyHostname("new-control.example.test"); err != nil {
+			t.Fatalf("%s certificate was not expanded: %v", label, err)
+		}
+	}
+	live, err := srv.ServerTLSConfig().GetCertificate(&tls.ClientHelloInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHost("live", *live)
+	persisted, err := controlserver.LoadTLSCert(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertHost("persisted", persisted)
+}
+
+func TestControllerEndpointValidatePromoteAndPrimaryRetireGuard(t *testing.T) {
+	root := t.TempDir()
+	pass := "test-admin-pass"
+	if err := control.Init(control.InitConfig{
+		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass, AssetDir: testNodeAssets(t),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, st, baseURL, client := startTestServer(t, root, pass)
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, err := strconv.Atoi(parsed.Port())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]any{
+		"scheme": "https", "host": "127.0.0.1", "port": port, "priority": 1,
+	})
+	created := adminPOST(t, client, baseURL+"/api/v1/controller-endpoints", pass, body)
+	endpointID, _ := created["id"].(string)
+	if endpointID == "" {
+		t.Fatalf("endpoint=%v", created)
+	}
+	adminPOST(t, client, baseURL+"/api/v1/controller-endpoints/"+endpointID+"/validate", pass, nil)
+	adminPOST(t, client, baseURL+"/api/v1/controller-endpoints/"+endpointID+"/promote", pass, nil)
+	endpoint, err := st.GetControllerEndpoint(context.Background(), domain.ControllerEndpointID(endpointID))
+	if err != nil || endpoint.State != domain.EndpointActivePrimary {
+		t.Fatalf("endpoint=%+v err=%v", endpoint, err)
+	}
+	identity, err := control.LoadIdentity(root)
+	if err != nil || identity.PublicURL != baseURL {
+		t.Fatalf("identity=%+v err=%v want=%s", identity, err, baseURL)
+	}
+	req, _ := http.NewRequest(http.MethodPost, baseURL+"/api/v1/controller-endpoints/"+endpointID+"/retire", nil)
+	req.Header.Set("Authorization", "Bearer "+pass)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("primary retire status=%d", resp.StatusCode)
 	}
 }
 

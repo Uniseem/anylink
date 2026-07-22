@@ -2,6 +2,7 @@ package firewallmgr_test
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
@@ -26,5 +27,17 @@ func TestMemoryBackendApply(t *testing.T) {
 	st, err := be.State()
 	if err != nil || len(st.MemberSets["net_a"]) != 2 {
 		t.Fatalf("%+v %v", st, err)
+	}
+}
+
+func TestNFTScriptScopesDropPolicyToWireMeshInterface(t *testing.T) {
+	script := firewallmgr.RenderNFTScript(firewallmgr.Intent{InterfaceName: "wgmesh0", MemberSets: map[string][]string{}})
+	for _, want := range []string{`policy accept`, `iifname "wgmesh0" oifname "wgmesh0"`, `chain wiremesh_forward`} {
+		if !strings.Contains(script, want) {
+			t.Fatalf("script missing %q:\n%s", want, script)
+		}
+	}
+	if strings.Contains(script, "policy drop") {
+		t.Fatalf("script globally drops host forwarding:\n%s", script)
 	}
 }

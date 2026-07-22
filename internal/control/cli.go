@@ -32,8 +32,10 @@ func runControlInit(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("init", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", DefaultDataDir, "controller data directory")
-	listenHost := fs.String("listen-host", "localhost", "HTTPS listen host")
-	listenPort := fs.Int("listen-port", 8443, "HTTPS listen port")
+	listenHost := fs.String("listen-host", "localhost", "legacy public HTTPS host (prefer --public-url)")
+	listenPort := fs.Int("listen-port", 8443, "local HTTPS listen port")
+	publicURL := fs.String("public-url", "", "public HTTPS URL used by agents")
+	assetDir := fs.String("asset-dir", "", "directory containing node release assets")
 	adminPass := fs.String("admin-password", "", "admin password for join token API")
 	if err := fs.Parse(args); err != nil {
 		return 1
@@ -47,7 +49,8 @@ func runControlInit(args []string, stderr io.Writer) int {
 		return 1
 	}
 	if err := Init(InitConfig{
-		DataDir: *dataDir, ListenHost: *listenHost, ListenPort: *listenPort, AdminPassword: pass,
+		DataDir: *dataDir, ListenHost: *listenHost, ListenPort: *listenPort,
+		PublicURL: *publicURL, AdminPassword: pass, AssetDir: *assetDir,
 	}); err != nil {
 		_, _ = fmt.Fprintln(stderr, err.Error())
 		return 1
@@ -59,8 +62,14 @@ func runControlInstall(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", DefaultDataDir, "controller data directory")
-	listenHost := fs.String("listen-host", "localhost", "HTTPS listen host")
-	listenPort := fs.Int("listen-port", 8443, "HTTPS listen port")
+	listenHost := fs.String("listen-host", "localhost", "legacy public HTTPS host (prefer --public-url)")
+	listenPort := fs.Int("listen-port", 8443, "local HTTPS listen port")
+	publicURL := fs.String("public-url", "", "public HTTPS URL used by agents")
+	assetDir := fs.String("asset-dir", "", "directory containing all node release assets")
+	serviceBinary := fs.String("service-binary", "", "wiremesh-control path used by systemd")
+	serviceUser := fs.String("service-user", "", "system user for the controller service")
+	listenAddr := fs.String("listen", "", "local HTTPS listen address")
+	proxyListen := fs.String("proxy-listen", "", "optional local plain-HTTP UI/API listener for a reverse proxy")
 	adminPass := fs.String("admin-password", "", "admin password for join token API")
 	if err := fs.Parse(args); err != nil {
 		return 1
@@ -69,12 +78,11 @@ func runControlInstall(args []string, stderr io.Writer) int {
 	if pass == "" {
 		pass = os.Getenv("WIREMESH_ADMIN_PASSWORD")
 	}
-	if pass == "" {
-		_, _ = fmt.Fprintln(stderr, "control: --admin-password or WIREMESH_ADMIN_PASSWORD required")
-		return 1
-	}
 	if err := Install(InitConfig{
-		DataDir: *dataDir, ListenHost: *listenHost, ListenPort: *listenPort, AdminPassword: pass,
+		DataDir: *dataDir, ListenHost: *listenHost, ListenPort: *listenPort,
+		PublicURL: *publicURL, AdminPassword: pass, AssetDir: *assetDir, RequireAssets: true,
+		ServiceBinary: *serviceBinary, ServiceUser: *serviceUser,
+		ListenAddr: *listenAddr, ProxyListen: *proxyListen,
 	}); err != nil {
 		_, _ = fmt.Fprintln(stderr, err.Error())
 		return 1
@@ -87,11 +95,16 @@ func runControlRun(args []string, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	dataDir := fs.String("data-dir", DefaultDataDir, "controller data directory")
 	listenAddr := fs.String("listen", "", "listen address (default :listen-port from identity)")
-	disableTLS := fs.Bool("disable-tls", false, "serve plain HTTP instead of HTTPS (for reverse proxy setups)")
+	proxyListen := fs.String("proxy-listen", "", "optional loopback plain-HTTP UI/API listener for a reverse proxy")
+	disableTLS := fs.Bool("disable-tls", false, "deprecated and unsafe; use --proxy-listen")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
-	if err := Run(RunConfig{DataDir: *dataDir, ListenAddr: *listenAddr, DisableTLS: *disableTLS}); err != nil {
+	if *disableTLS {
+		_, _ = fmt.Fprintln(stderr, "control: --disable-tls breaks agent mTLS and is no longer supported; use --proxy-listen 127.0.0.1:8080")
+		return 1
+	}
+	if err := Run(RunConfig{DataDir: *dataDir, ListenAddr: *listenAddr, ProxyListen: *proxyListen}); err != nil {
 		_, _ = fmt.Fprintln(stderr, err.Error())
 		return 1
 	}

@@ -63,17 +63,17 @@ func (s PhysicalLinkState) IsUsableForLogicalNetwork() bool {
 
 // PhysicalLink is a directed initiator→listener adjacency (§8.1).
 type PhysicalLink struct {
-	ID                  PhysicalLinkID
-	Name                string
-	InitiatorNodeID     NodeID
-	ListenerNodeID      NodeID
-	Endpoint            Endpoint
-	PersistentKeepalive uint16 // initiator-side default 25 (§4 invariant 12)
-	MTU                 *uint16
-	State               PhysicalLinkState
-	LastHandshake       *time.Time
-	CreatedAt           time.Time
-	DeletedAt           *time.Time
+	ID                  PhysicalLinkID    `json:"id"`
+	Name                string            `json:"name"`
+	InitiatorNodeID     NodeID            `json:"initiator_node_id"`
+	ListenerNodeID      NodeID            `json:"listener_node_id"`
+	Endpoint            Endpoint          `json:"endpoint"`
+	PersistentKeepalive uint16            `json:"persistent_keepalive"` // initiator-side default 25 (§4 invariant 12)
+	MTU                 *uint16           `json:"mtu,omitempty"`
+	State               PhysicalLinkState `json:"state"`
+	LastHandshake       *time.Time        `json:"last_handshake,omitempty"`
+	CreatedAt           time.Time         `json:"created_at"`
+	DeletedAt           *time.Time        `json:"deleted_at,omitempty"`
 }
 
 // DefaultInitiatorKeepalive is the v1 default for initiator peers (§4 invariant 12).

@@ -2,6 +2,8 @@ package domain
 
 import (
 	"fmt"
+	"net"
+	"strings"
 	"time"
 )
 
@@ -48,19 +50,21 @@ func (s ControllerEndpointState) IsUsableByAgent() bool {
 
 // ControllerEndpoint is an HTTPS access address for agents (§17 / §19).
 type ControllerEndpoint struct {
-	ID          ControllerEndpointID
-	Scheme      string // https
-	Host        string
-	Port        uint16
-	Priority    int
-	State       ControllerEndpointState
-	CreatedAt   time.Time
-	ValidatedAt *time.Time
+	ID          ControllerEndpointID    `json:"id"`
+	Scheme      string                  `json:"scheme"` // https
+	Host        string                  `json:"host"`
+	Port        uint16                  `json:"port"`
+	Priority    int                     `json:"priority"`
+	State       ControllerEndpointState `json:"state"`
+	CreatedAt   time.Time               `json:"created_at"`
+	ValidatedAt *time.Time              `json:"validated_at,omitempty"`
 }
 
 func (e ControllerEndpoint) BaseURL() string {
-	if e.Scheme == "" {
-		return fmt.Sprintf("https://%s:%d", e.Host, e.Port)
+	scheme := strings.ToLower(strings.TrimSpace(e.Scheme))
+	if scheme == "" {
+		scheme = "https"
 	}
-	return fmt.Sprintf("%s://%s:%d", e.Scheme, e.Host, e.Port)
+	host := strings.TrimSpace(e.Host)
+	return fmt.Sprintf("%s://%s", scheme, net.JoinHostPort(host, fmt.Sprintf("%d", e.Port)))
 }

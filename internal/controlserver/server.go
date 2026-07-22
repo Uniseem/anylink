@@ -16,17 +16,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/FengYuchen1314/anylink/internal/apperror"
 	"github.com/FengYuchen1314/anylink/internal/domain"
 	"github.com/FengYuchen1314/anylink/internal/join"
 	"github.com/FengYuchen1314/anylink/internal/security/password"
 	"github.com/FengYuchen1314/anylink/internal/security/pki"
 	"github.com/FengYuchen1314/anylink/internal/security/sign"
 	"github.com/FengYuchen1314/anylink/internal/storage/repository"
+	"github.com/FengYuchen1314/anylink/internal/wgmanager"
 )
 
 // Identity holds controller metadata needed by the HTTP API.
@@ -34,6 +35,7 @@ type Identity struct {
 	NetworkID  string
 	ListenHost string
 	ListenPort int
+	PublicURL  string
 }
 
 // Config configures the HTTP server.
@@ -47,15 +49,17 @@ type Config struct {
 	CAKeyPEM   []byte
 	LeafCert   tls.Certificate
 	CmdPub     []byte
-	DisableTLS bool
 }
 
 // Server is the controller HTTPS server.
 type Server struct {
-	cfg Config
+	cfg        Config
+	certMu     sync.RWMutex
+	leaf       tls.Certificate
+	endpointMu sync.Mutex
 }
 
-func New(cfg Config) *Server { return &Server{cfg: cfg} }
+func New(cfg Config) *Server { return &Server{cfg: cfg, leaf: cfg.LeafCert} }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -104,11 +108,29 @@ func (s *Server) Handler() http.Handler {
 }
 
 func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "network_id": s.cfg.Identity.NetworkID})
+	publicURL := s.cfg.Identity.PublicURL
+	if s.cfg.Store != nil {
+		if endpoints, err := s.cfg.Store.ListControllerEndpoints(context.Background()); err == nil {
+			for _, endpoint := range endpoints {
+				if endpoint.State == domain.EndpointActivePrimary {
+					publicURL = endpoint.BaseURL()
+					break
+				}
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "network_id": s.cfg.Identity.NetworkID,
+		"public_url": publicURL, "agent_transport": "https-mtls",
+	})
 }
 
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	arch := r.PathValue("arch")
+	if !validReleaseArch(arch) {
+		http.NotFound(w, r)
+		return
+	}
 	path := filepath.Join(s.cfg.DataDir, "assets", "wiremesh-bootstrap-"+arch)
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -131,12 +153,16 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 	endpoints, _ := s.cfg.Store.ListControllerEndpoints(ctx)
 	var urls []string
 	for _, ep := range endpoints {
-		if ep.State.IsUsableByAgent() || ep.State == domain.EndpointCandidate {
+		if ep.State.IsUsableByAgent() {
 			urls = append(urls, ep.BaseURL())
 		}
 	}
 	if len(urls) == 0 {
-		urls = []string{fmt.Sprintf("https://%s:%d", s.cfg.Identity.ListenHost, s.cfg.Identity.ListenPort)}
+		fallback := s.cfg.Identity.PublicURL
+		if fallback == "" {
+			fallback = domain.ControllerEndpoint{Scheme: "https", Host: s.cfg.Identity.ListenHost, Port: uint16(s.cfg.Identity.ListenPort)}.BaseURL()
+		}
+		urls = []string{fallback}
 	}
 	arch := r.URL.Query().Get("arch")
 	switch arch {
@@ -148,7 +174,11 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 	default:
 		arch = "linux-amd64"
 	}
-	blob, _ := os.ReadFile(filepath.Join(s.cfg.DataDir, "assets", "wiremesh-bootstrap-"+arch))
+	blob, err := os.ReadFile(filepath.Join(s.cfg.DataDir, "assets", "wiremesh-bootstrap-"+arch))
+	if err != nil || len(blob) == 0 {
+		http.Error(w, "bootstrap release asset unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	bootstrapSHA := sha256Hex(blob)
 	caFP := pki.FingerprintSHA256(s.cfg.CACertPEM)
 	pub, err := sign.LoadPublic(filepath.Join(s.cfg.DataDir, "identity", "command_sign.pub"))
@@ -156,7 +186,7 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "command signing public key unavailable", http.StatusInternalServerError)
 		return
 	}
-	res, err := join.IssueToken(s.cfg.Identity.NetworkID, urls, caFP, sign.PublicBase64URL(pub), bootstrapSHA, join.DefaultTokenTTL)
+	res, err := join.IssueTokenForArch(s.cfg.Identity.NetworkID, urls, caFP, sign.PublicBase64URL(pub), bootstrapSHA, arch, join.DefaultTokenTTL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -188,10 +218,16 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", http.StatusBadRequest)
 		return
 	}
-	if req.JoinToken == "" || req.WGPublicKey == "" || req.CSRPEM == "" {
-		http.Error(w, apperror.NotImplemented, http.StatusBadRequest)
+	if req.JoinToken == "" || req.Nonce == "" || req.WGPublicKey == "" || req.CSRPEM == "" || req.WGListenPort < 0 || req.WGListenPort > 65535 {
+		http.Error(w, "incomplete or invalid registration request", http.StatusBadRequest)
 		return
 	}
+	wgKey, err := wgmanager.ParsePublicKey(req.WGPublicKey)
+	if err != nil {
+		http.Error(w, "invalid WireGuard public key", http.StatusBadRequest)
+		return
+	}
+	req.WGPublicKey = wgKey.String()
 	ctx := r.Context()
 	now := time.Now().UTC()
 	hash := join.HashToken(req.JoinToken)
@@ -209,9 +245,13 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	if req.WGListenPort > 0 {
 		port = uint16(req.WGListenPort)
 	}
-	name := req.NodeName
+	name := strings.TrimSpace(req.NodeName)
 	if name == "" {
 		name = string(nodeID)
+	}
+	if len(name) > 128 || strings.IndexFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		http.Error(w, "invalid node name", http.StatusBadRequest)
+		return
 	}
 	// Sign before allocating transport / claiming token so crypto failures do not burn pool.
 	certPEM, err := pki.SignCSR(s.cfg.CACertPEM, s.cfg.CAKeyPEM, s.cfg.Identity.NetworkID, string(nodeID), []byte(req.CSRPEM))
@@ -272,54 +312,215 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func validReleaseArch(arch string) bool {
+	return arch == "linux-amd64" || arch == "linux-arm64"
+}
+
 // ServerTLSConfig returns HTTPS settings with optional agent client cert verification.
 func (s *Server) ServerTLSConfig() *tls.Config {
 	pool, _ := ClientCAPool(s.cfg.CACertPEM)
 	return &tls.Config{
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{s.cfg.LeafCert},
-		ClientAuth:   tls.VerifyClientCertIfGiven,
-		ClientCAs:    pool,
+		MinVersion: tls.VersionTLS13,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+			s.certMu.RLock()
+			defer s.certMu.RUnlock()
+			leaf := s.leaf
+			return &leaf, nil
+		},
+		ClientAuth: tls.VerifyClientCertIfGiven,
+		ClientCAs:  pool,
 	}
 }
 
-// ListenAndServe starts TLS HTTPS until ctx cancelled.
-// When DisableTLS is set, serves plain HTTP (for reverse proxy setups).
+// reissueControllerCertificate expands the live server certificate to cover a
+// newly introduced controller endpoint. The CA is retained, so enrolled agents
+// do not need to rotate trust material. New TLS handshakes use the certificate
+// immediately and the pair is persisted for the next service restart.
+func (s *Server) reissueControllerCertificate(hosts []string) error {
+	s.certMu.Lock()
+	defer s.certMu.Unlock()
+	certPEM, keyPEM, err := pki.ReissueControllerCertificateForHosts(
+		s.cfg.CACertPEM, s.cfg.CAKeyPEM, s.cfg.Identity.NetworkID, hosts,
+	)
+	if err != nil {
+		return err
+	}
+	leaf, err := TLSCertWithChain(certPEM, keyPEM, s.cfg.CACertPEM)
+	if err != nil {
+		return err
+	}
+	identityDir := filepath.Join(s.cfg.DataDir, "identity")
+	if err := writeCertificatePair(identityDir, certPEM, keyPEM); err != nil {
+		return err
+	}
+	s.leaf = leaf
+	return nil
+}
+
+func writeCertificatePair(identityDir string, certPEM, keyPEM []byte) error {
+	certPath := filepath.Join(identityDir, "control.crt.pem")
+	keyPath := filepath.Join(identityDir, "control.key.pem")
+	_, certErr := os.ReadFile(certPath)
+	oldKey, keyErr := os.ReadFile(keyPath)
+	if certErr != nil || keyErr != nil {
+		return fmt.Errorf("controlserver: read existing controller certificate: cert=%v key=%v", certErr, keyErr)
+	}
+	if err := writeServerFileAtomic(keyPath, keyPEM, 0o600); err != nil {
+		return fmt.Errorf("controlserver: persist controller key: %w", err)
+	}
+	if err := writeServerFileAtomic(certPath, certPEM, 0o600); err != nil {
+		_ = writeServerFileAtomic(keyPath, oldKey, 0o600)
+		return fmt.Errorf("controlserver: persist controller certificate: %w", err)
+	}
+	return nil
+}
+
+func writeServerFileAtomic(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".wiremesh-server-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	ok := false
+	defer func() {
+		_ = tmp.Close()
+		if !ok {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	ok = true
+	return nil
+}
+
+// ListenAndServe starts the native mTLS-capable HTTPS listener until ctx is cancelled.
 func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	if addr == "" {
 		addr = s.cfg.ListenAddr
 	}
-	var ln net.Listener
-	var err error
-	if s.cfg.DisableTLS {
-		ln, err = net.Listen("tcp", addr)
-	} else {
-		ln, err = tls.Listen("tcp", addr, s.ServerTLSConfig())
-	}
+	ln, err := tls.Listen("tcp", addr, s.ServerTLSConfig())
 	if err != nil {
 		return err
 	}
 	return s.ServeListener(ctx, ln)
 }
 
-// ServeListener serves HTTPS on an existing TLS listener (tests).
-func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	errCh := make(chan error, 1)
-	go func() { errCh <- srv.Serve(ln) }()
+// ListenAndServeWithProxy keeps agent traffic on native HTTPS/mTLS while
+// optionally exposing a loopback-only plain HTTP listener for nginx/Lucky UI
+// reverse proxying. Agent and release paths are never served on the proxy port.
+func (s *Server) ListenAndServeWithProxy(ctx context.Context, addr, proxyAddr string) error {
+	if proxyAddr == "" {
+		return s.ListenAndServe(ctx, addr)
+	}
+	if err := validateLoopbackListen(proxyAddr); err != nil {
+		return err
+	}
+	if addr == "" {
+		addr = s.cfg.ListenAddr
+	}
+	tlsLn, err := tls.Listen("tcp", addr, s.ServerTLSConfig())
+	if err != nil {
+		return err
+	}
+	proxyLn, err := net.Listen("tcp", proxyAddr)
+	if err != nil {
+		_ = tlsLn.Close()
+		return err
+	}
+	return s.serveTargets(ctx, []serveTarget{
+		{listener: tlsLn, handler: s.Handler()},
+		{listener: proxyLn, handler: s.ProxyHandler()},
+	})
+}
+
+func validateLoopbackListen(addr string) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("controlserver: invalid proxy listen address %q: %w", addr, err)
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("controlserver: proxy listener must bind to loopback, got %q", addr)
+	}
+	return nil
+}
+
+func (s *Server) ProxyHandler() http.Handler {
+	native := s.Handler()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, prefix := range []string{"/api/v1/agent/", "/bootstrap/", "/assets/agent/", "/api/v1/releases/"} {
+			if strings.HasPrefix(r.URL.Path, prefix) {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		native.ServeHTTP(w, r)
+	})
+}
+
+type serveTarget struct {
+	listener net.Listener
+	handler  http.Handler
+}
+
+func (s *Server) serveTargets(ctx context.Context, targets []serveTarget) error {
+	servers := make([]*http.Server, 0, len(targets))
+	errCh := make(chan error, len(targets))
+	for _, target := range targets {
+		srv := &http.Server{
+			Handler: target.handler, ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout: 30 * time.Second, WriteTimeout: 60 * time.Second,
+			IdleTimeout: 90 * time.Second, MaxHeaderBytes: 1 << 20,
+		}
+		servers = append(servers, srv)
+		go func(srv *http.Server, ln net.Listener) { errCh <- srv.Serve(ln) }(srv, target.listener)
+	}
 	select {
 	case <-ctx.Done():
 		shCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = srv.Shutdown(shCtx)
-		<-errCh
+		for _, srv := range servers {
+			_ = srv.Shutdown(shCtx)
+		}
+		for range servers {
+			<-errCh
+		}
 		return nil
 	case err := <-errCh:
+		for _, srv := range servers {
+			_ = srv.Close()
+		}
 		if err == http.ErrServerClosed {
 			return nil
 		}
 		return err
 	}
+}
+
+// ServeListener serves HTTPS on an existing TLS listener (tests).
+func (s *Server) ServeListener(ctx context.Context, ln net.Listener) error {
+	return s.serveTargets(ctx, []serveTarget{{listener: ln, handler: s.Handler()}})
 }
 
 // LoadTLSCert reads control leaf key pair with network CA appended for client pin verification.

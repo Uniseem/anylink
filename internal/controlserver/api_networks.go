@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -68,6 +69,17 @@ func (s *Server) handleCreateLogicalNetwork(w http.ResponseWriter, r *http.Reque
 		writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "bad json"))
 		return
 	}
+	req.Name = strings.TrimSpace(req.Name)
+	req.CIDR = strings.TrimSpace(req.CIDR)
+	req.DisplayColor = strings.TrimSpace(req.DisplayColor)
+	if req.DisplayColor == "" {
+		req.DisplayColor = "#3366cc"
+	}
+	if req.Name == "" || len(req.Name) > 128 || len(req.Description) > 4096 || !validHexColor(req.DisplayColor) ||
+		len(req.MemberNodeIDs) > 4096 || len(req.PhysicalLinkIDs) > 4096 {
+		writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "invalid network metadata"))
+		return
+	}
 	ctx := r.Context()
 	nets, err := s.cfg.Store.ListLogicalNetworks(ctx)
 	if err != nil {
@@ -81,7 +93,20 @@ func (s *Server) handleCreateLogicalNetwork(w http.ResponseWriter, r *http.Reque
 	memberIDs := make([]domain.NodeID, 0, len(req.MemberNodeIDs))
 	memberSet := map[domain.NodeID]struct{}{}
 	for _, raw := range req.MemberNodeIDs {
-		id := domain.NodeID(raw)
+		id := domain.NodeID(strings.TrimSpace(raw))
+		if id == "" {
+			writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "member node id required"))
+			return
+		}
+		if _, duplicate := memberSet[id]; duplicate {
+			writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "duplicate member node"))
+			return
+		}
+		node, err := s.cfg.Store.GetNode(ctx, id)
+		if err != nil || !node.State.IsLive() {
+			writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "member node not found or unavailable"))
+			return
+		}
 		memberIDs = append(memberIDs, id)
 		memberSet[id] = struct{}{}
 	}
@@ -91,8 +116,18 @@ func (s *Server) handleCreateLogicalNetwork(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	selected := make([]domain.PhysicalLinkID, len(req.PhysicalLinkIDs))
+	selectedSet := make(map[domain.PhysicalLinkID]struct{}, len(req.PhysicalLinkIDs))
 	for i, raw := range req.PhysicalLinkIDs {
-		selected[i] = domain.PhysicalLinkID(raw)
+		selected[i] = domain.PhysicalLinkID(strings.TrimSpace(raw))
+		if selected[i] == "" {
+			writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "physical link id required"))
+			return
+		}
+		if _, duplicate := selectedSet[selected[i]]; duplicate {
+			writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "duplicate physical link"))
+			return
+		}
+		selectedSet[selected[i]] = struct{}{}
 	}
 	undirected, err := domain.BuildUndirectedEdgesFromLinks(memberSet, links, selected)
 	if err != nil {
@@ -153,6 +188,18 @@ func (s *Server) handleCreateLogicalNetwork(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusCreated, net)
 }
 
+func validHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for _, c := range s[1:] {
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
 func compilerStripHost(ip string) string {
 	for i := 0; i < len(ip); i++ {
 		if ip[i] == '/' {
@@ -174,24 +221,27 @@ func (s *Server) handleActivateLogicalNetwork(w http.ResponseWriter, r *http.Req
 		writeAPIError(w, errNotFound("network not found"))
 		return
 	}
-	if net.State != domain.NetworkDraft && net.State != domain.NetworkActivating {
+	if net.State != domain.NetworkDraft {
 		writeAPIError(w, errBadRequest(apperror.ConfigConflict, "network not activatable"))
 		return
 	}
 	now := time.Now().UTC()
-	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id)})
+	reqJSON, _ := json.Marshal(map[string]string{
+		"logical_network_id": string(id), "previous_network_state": string(net.State),
+	})
 	if err := s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkActivating); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	orch, err := s.orchestrator()
 	if err != nil {
+		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeActivateLogicalNet, string(reqJSON))
 	if err != nil {
-		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkFailed)
+		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -269,20 +319,21 @@ func (s *Server) handleDeleteLogicalNetwork(w http.ResponseWriter, r *http.Reque
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	now := time.Now().UTC()
-	if err := s.cfg.Store.SoftDeleteLogicalNetwork(ctx, nil, id, now); err != nil {
+	if err := s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkDeleting); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	orch, err := s.orchestrator()
 	if err != nil {
-		_ = s.cfg.Store.RestoreLogicalNetwork(ctx, nil, id, net.State)
+		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id)})
+	reqJSON, _ := json.Marshal(map[string]string{
+		"logical_network_id": string(id), "previous_network_state": string(net.State),
+	})
 	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeDeleteLogicalNet, string(reqJSON)); err != nil {
-		_ = s.cfg.Store.RestoreLogicalNetwork(ctx, nil, id, net.State)
+		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -358,12 +409,12 @@ func (s *Server) handleAddLeafLogicalNetwork(w http.ResponseWriter, r *http.Requ
 	}
 	now := time.Now().UTC()
 	if err := s.cfg.Store.WithTx(ctx, func(tx *sql.Tx) error {
-		if err := s.cfg.Store.InsertMember(ctx, tx, domain.Member{
+		if err := s.cfg.Store.UpsertMember(ctx, tx, domain.Member{
 			NetworkID: id, NodeID: leaf, OverlayIP: ip, JoinedAt: now,
 		}); err != nil {
 			return err
 		}
-		return s.cfg.Store.InsertEdge(ctx, tx, domain.Edge{
+		return s.cfg.Store.UpsertEdge(ctx, tx, domain.Edge{
 			NetworkID: id, PhysicalLinkID: linkID, AddedAt: now,
 		})
 	}); err != nil {
@@ -372,13 +423,16 @@ func (s *Server) handleAddLeafLogicalNetwork(w http.ResponseWriter, r *http.Requ
 	}
 	orch, err := s.orchestrator()
 	if err != nil {
+		_ = s.cfg.Store.RemoveNetworkMember(ctx, id, leaf, time.Now().UTC())
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	reqJSON, _ := json.Marshal(map[string]string{
 		"logical_network_id": string(id), "node_id": req.NodeID, "parent_node_id": req.ParentNodeID,
+		"physical_link_id": req.PhysicalLinkID,
 	})
 	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeAddLeaf, string(reqJSON)); err != nil {
+		_ = s.cfg.Store.RemoveNetworkMember(ctx, id, leaf, time.Now().UTC())
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -400,6 +454,11 @@ func (s *Server) handleRemoveLeafLogicalNetwork(w http.ResponseWriter, r *http.R
 	}
 	ctx := r.Context()
 	leaf := domain.NodeID(req.NodeID)
+	net, err := s.cfg.Store.GetLogicalNetwork(ctx, id)
+	if err != nil || net.State != domain.NetworkActive {
+		writeAPIError(w, errBadRequest(apperror.RemoveLeafOnly, "network must be active"))
+		return
+	}
 	members, err := s.cfg.Store.ListLiveMembers(ctx, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -438,6 +497,21 @@ func (s *Server) handleRemoveLeafLogicalNetwork(w http.ResponseWriter, r *http.R
 		writeAPIError(w, errBadRequest(apperror.NodeIsTransit, "only leaf nodes may be removed"))
 		return
 	}
+	selectedSet := make(map[domain.PhysicalLinkID]struct{}, len(selected))
+	for _, edgeID := range selected {
+		selectedSet[edgeID] = struct{}{}
+	}
+	var leafLinkID domain.PhysicalLinkID
+	for _, link := range links {
+		if _, ok := selectedSet[link.ID]; ok && (link.InitiatorNodeID == leaf || link.ListenerNodeID == leaf) {
+			leafLinkID = link.ID
+			break
+		}
+	}
+	if leafLinkID == "" {
+		writeAPIError(w, errBadRequest(apperror.RemoveLeafOnly, "leaf edge not found"))
+		return
+	}
 	now := time.Now().UTC()
 	if err := s.cfg.Store.RemoveNetworkMember(ctx, id, leaf, now); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -445,11 +519,15 @@ func (s *Server) handleRemoveLeafLogicalNetwork(w http.ResponseWriter, r *http.R
 	}
 	orch, err := s.orchestrator()
 	if err != nil {
+		_ = s.cfg.Store.RestoreNetworkMember(ctx, id, leaf, leafLinkID)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id), "node_id": req.NodeID})
+	reqJSON, _ := json.Marshal(map[string]string{
+		"logical_network_id": string(id), "node_id": req.NodeID, "physical_link_id": string(leafLinkID),
+	})
 	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeRemoveLeaf, string(reqJSON)); err != nil {
+		_ = s.cfg.Store.RestoreNetworkMember(ctx, id, leaf, leafLinkID)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

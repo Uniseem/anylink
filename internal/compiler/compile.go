@@ -194,6 +194,12 @@ func compileNode(
 	sort.Slice(peers, func(i, j int) bool { return peers[i].NodeID < peers[j].NodeID })
 	sort.Strings(addresses)
 	addresses = dedupeCIDR(addresses)
+	sort.Slice(routes, func(i, j int) bool {
+		left := routes[i].Destination + "|" + routes[i].Device + "|" + routes[i].PreferredSource
+		right := routes[j].Destination + "|" + routes[j].Device + "|" + routes[j].PreferredSource
+		return left < right
+	})
+	routes = dedupeRoutes(routes)
 
 	cfg := &domain.DesiredConfig{
 		SchemaVersion: 1,
@@ -247,7 +253,7 @@ func ensurePeer(m map[domain.NodeID]*domain.WireGuardPeer, peer domain.NodeID, l
 			continue
 		}
 		if link.InitiatorNodeID == self && link.ListenerNodeID == peer {
-			p.Endpoint = fmt.Sprintf("%s:%d", link.Endpoint.Host, link.Endpoint.Port)
+			p.Endpoint = net.JoinHostPort(link.Endpoint.Host, fmt.Sprintf("%d", link.Endpoint.Port))
 			p.PersistentKeepalive = int(link.PersistentKeepalive)
 		}
 		if link.ListenerNodeID == self && link.InitiatorNodeID == peer {
@@ -256,6 +262,20 @@ func ensurePeer(m map[domain.NodeID]*domain.WireGuardPeer, peer domain.NodeID, l
 	}
 	m[peer] = p
 	return p
+}
+
+func dedupeRoutes(in []domain.RouteConfig) []domain.RouteConfig {
+	seen := map[string]struct{}{}
+	out := make([]domain.RouteConfig, 0, len(in))
+	for _, route := range in {
+		key := route.Destination + "|" + route.Device + "|" + route.PreferredSource
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, route)
+	}
+	return out
 }
 
 func componentWithoutEdge(adj map[domain.NodeID][]domain.NodeID, removeA, removeB domain.NodeID) []domain.NodeID {

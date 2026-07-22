@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
@@ -15,6 +16,28 @@ func (s *Store) InsertOperationParticipant(ctx context.Context, tx *sql.Tx, p do
 	) VALUES (?,?,?,?,?)`,
 		p.OperationID, p.NodeID, p.Phase, p.ErrorCode, p.UpdatedAt.UTC().Format(time.RFC3339))
 	return err
+}
+
+// EnsureNoOpenOperationsTx prevents a node from joining a second distributed
+// operation before the parent operation is terminal. Participant phases such
+// as committed and failed are deliberately still considered open here.
+func (s *Store) EnsureNoOpenOperationsTx(ctx context.Context, tx *sql.Tx, nodeIDs []domain.NodeID) error {
+	if tx == nil {
+		return fmt.Errorf("repository: operation exclusivity check requires transaction")
+	}
+	for _, nodeID := range nodeIDs {
+		var count int
+		err := tx.QueryRowContext(ctx, `SELECT COUNT(1)
+			FROM operation_participants p JOIN operations o ON o.id=p.operation_id
+			WHERE p.node_id=? AND o.state NOT IN ('succeeded','rolled_back','failed')`, nodeID).Scan(&count)
+		if err != nil {
+			return err
+		}
+		if count > 0 {
+			return fmt.Errorf("repository: node %s already participates in an open operation", nodeID)
+		}
+	}
+	return nil
 }
 
 // UpdateParticipantPhase updates node progress in an operation.
@@ -58,8 +81,7 @@ func (s *Store) GetOpenParticipantForNode(ctx context.Context, nodeID domain.Nod
 		o.type, o.state, o.request_json, o.result_json, o.created_at, o.updated_at
 		FROM operation_participants p
 		JOIN operations o ON o.id=p.operation_id
-		WHERE p.node_id=? AND p.phase NOT IN ('failed')
-		AND o.state NOT IN ('succeeded','rolled_back','failed')
+		WHERE p.node_id=? AND o.state NOT IN ('succeeded','rolled_back','failed')
 		ORDER BY o.created_at DESC LIMIT 1`, nodeID)
 	var p domain.OperationParticipant
 	var op domain.Operation

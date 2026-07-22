@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/FengYuchen1314/anylink/internal/apperror"
 	"github.com/FengYuchen1314/anylink/internal/domain"
 )
 
@@ -51,8 +53,13 @@ func (s *Server) handlePatchNode(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "bad json"))
 		return
 	}
-	if req.Name == "" {
-		writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "name required"))
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || len(req.Name) > 128 || strings.IndexFunc(req.Name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+		writeAPIError(w, errBadRequest("ERR_BAD_REQUEST", "valid name required"))
+		return
+	}
+	if _, err := s.cfg.Store.GetNode(r.Context(), id); err != nil {
+		writeAPIError(w, errNotFound("node not found"))
 		return
 	}
 	if err := s.cfg.Store.UpdateNodeName(r.Context(), id, req.Name); err != nil {
@@ -84,6 +91,26 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request) {
 	}
 	id := domain.NodeID(r.PathValue("id"))
 	ctx := r.Context()
+	node, err := s.cfg.Store.GetNode(ctx, id)
+	if err != nil {
+		writeAPIError(w, errNotFound("node not found"))
+		return
+	}
+	if node.DeletedAt != nil || node.State == domain.NodeDeleted {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	links, err := s.cfg.Store.ListLivePhysicalLinks(ctx)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	for _, link := range links {
+		if link.InitiatorNodeID == id || link.ListenerNodeID == id {
+			writeAPIError(w, errConflict(apperror.LinkInUse, "delete physical links for this node first"))
+			return
+		}
+	}
 	nets, membersByNet, edgesByNet, err := s.cfg.Store.LoadNetworkTopologyForValidation(ctx, id)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

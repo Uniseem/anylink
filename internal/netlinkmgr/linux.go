@@ -49,16 +49,30 @@ func (b *LinuxBackend) syncAddresses(link netlink.Link, addrs []AddressSpec) err
 	if err != nil {
 		return err
 	}
-	have := map[string]struct{}{}
-	for _, a := range existing {
-		if a.IPNet != nil {
-			have[a.IPNet.String()] = struct{}{}
-		}
-	}
+	desired := map[string]struct{}{}
 	for _, spec := range addrs {
 		if err := ValidateAddress32(spec.Prefix); err != nil {
 			return err
 		}
+		n, err := ParseCIDR(spec.Prefix)
+		if err != nil {
+			return err
+		}
+		desired[n.String()] = struct{}{}
+	}
+	have := map[string]struct{}{}
+	for _, a := range existing {
+		if a.IPNet != nil {
+			key := a.IPNet.String()
+			have[key] = struct{}{}
+			if _, keep := desired[key]; !keep {
+				if err := netlink.AddrDel(link, &a); err != nil {
+					return fmt.Errorf("netlinkmgr: remove stale address %s: %w", key, err)
+				}
+			}
+		}
+	}
+	for _, spec := range addrs {
 		n, err := ParseCIDR(spec.Prefix)
 		if err != nil {
 			return err
@@ -74,12 +88,14 @@ func (b *LinuxBackend) syncAddresses(link netlink.Link, addrs []AddressSpec) err
 }
 
 func (b *LinuxBackend) syncRoutes(link netlink.Link, routes []RouteSpec) error {
+	const managedProtocol = netlink.RouteProtocol(99)
+	desired := map[string]struct{}{}
 	for _, r := range routes {
 		dst, err := ParseCIDR(r.Destination)
 		if err != nil {
 			return err
 		}
-		route := &netlink.Route{LinkIndex: link.Attrs().Index, Dst: dst}
+		route := &netlink.Route{LinkIndex: link.Attrs().Index, Dst: dst, Protocol: managedProtocol}
 		if r.PreferredSource != "" {
 			src := parseHostIP(r.PreferredSource)
 			if src == nil {
@@ -90,8 +106,32 @@ func (b *LinuxBackend) syncRoutes(link netlink.Link, routes []RouteSpec) error {
 		if err := netlink.RouteReplace(route); err != nil {
 			return err
 		}
+		desired[routeKey(route)] = struct{}{}
+	}
+	existing, err := netlink.RouteList(link, netlink.FAMILY_V4)
+	if err != nil {
+		return err
+	}
+	for i := range existing {
+		route := &existing[i]
+		if route.Dst == nil || route.Protocol != managedProtocol {
+			continue
+		}
+		if _, keep := desired[routeKey(route)]; keep {
+			continue
+		}
+		if err := netlink.RouteDel(route); err != nil {
+			return fmt.Errorf("netlinkmgr: remove stale route %s: %w", route.Dst, err)
+		}
 	}
 	return nil
+}
+
+func routeKey(route *netlink.Route) string {
+	if route == nil || route.Dst == nil {
+		return ""
+	}
+	return route.Dst.String() + "|" + route.Src.String()
 }
 
 func (b *LinuxBackend) State(linkName string) (*LinkState, error) {

@@ -32,7 +32,7 @@ func TestAgentHeartbeatMTLS(t *testing.T) {
 	root := t.TempDir()
 	pass := "admin"
 	if err := control.Init(control.InitConfig{
-		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass,
+		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass, AssetDir: testNodeAssets(t),
 	}); err != nil {
 		t.Fatal(err)
 	}

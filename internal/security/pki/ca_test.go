@@ -38,3 +38,46 @@ func TestGenerateNetworkCAAndSignCSR(t *testing.T) {
 		t.Fatal(fp)
 	}
 }
+
+func TestControllerCertificatesUseIPSAN(t *testing.T) {
+	mat, err := pki.GenerateNetworkCA("net-ip", "203.0.113.20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCertificateHostname(t, mat.LeafCertPEM, "203.0.113.20")
+	reissued, _, err := pki.ReissueControllerCertificate(mat.CACertPEM, mat.CAKeyPEM, "net-ip", "2001:db8::20")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCertificateHostname(t, reissued, "2001:db8::20")
+}
+
+func TestReissueControllerCertificateForMultipleHosts(t *testing.T) {
+	mat, err := pki.GenerateNetworkCA("net-multi", "control.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	certPEM, _, err := pki.ReissueControllerCertificateForHosts(
+		mat.CACertPEM, mat.CAKeyPEM, "net-multi", []string{"control.example.test", "192.0.2.10", "control.example.test"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCertificateHostname(t, certPEM, "control.example.test")
+	assertCertificateHostname(t, certPEM, "192.0.2.10")
+}
+
+func assertCertificateHostname(t *testing.T, raw []byte, host string) {
+	t.Helper()
+	block, _ := pem.Decode(raw)
+	if block == nil {
+		t.Fatal("missing certificate PEM")
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cert.VerifyHostname(host); err != nil {
+		t.Fatalf("hostname %s: %v", host, err)
+	}
+}

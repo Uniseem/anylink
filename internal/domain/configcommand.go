@@ -34,4 +34,5 @@ const (
 	AgentTxActivating  AgentTransactionPhase = "activating"
 	AgentTxCommitted   AgentTransactionPhase = "committed"
 	AgentTxRollingBack AgentTransactionPhase = "rolling_back"
+	AgentTxFailed      AgentTransactionPhase = "failed"
 )

@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -14,16 +15,22 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/curve25519"
 
+	"github.com/FengYuchen1314/anylink/internal/domain"
 	"github.com/FengYuchen1314/anylink/internal/join"
 	"github.com/FengYuchen1314/anylink/internal/release"
+	"github.com/FengYuchen1314/anylink/internal/security/pki"
 	"github.com/FengYuchen1314/anylink/internal/security/sign"
 )
 
@@ -65,6 +72,42 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	arch := AssetArch()
+	if bundle.BootstrapArch != "" && bundle.BootstrapArch != arch {
+		return nil, fmt.Errorf("bootstrap: bundle is for %s, running on %s", bundle.BootstrapArch, arch)
+	}
+	if existing, err := loadExistingIdentity(root); err == nil {
+		if existing.NetworkID != bundle.NetworkID || (existing.ControllerCommandPubkey != "" && existing.ControllerCommandPubkey != bundle.ControllerCommandPubkey) {
+			return nil, fmt.Errorf("bootstrap: existing node identity does not match this network")
+		}
+		if err := preflightNodeInstall(root); err != nil {
+			return nil, err
+		}
+		endpoint, err := pickReachableEndpoint(bundle.ControllerEndpoints, bundle.ControllerCAFingerprint, bundle.BootstrapSHA256, arch)
+		if err != nil {
+			return nil, err
+		}
+		agentBinary, err := fetchAgent(endpoint, bundle, arch)
+		if err != nil {
+			return nil, err
+		}
+		agentPath := filepath.Join(root, "bin", "wiremesh-agent")
+		if err := writeFileAtomic(agentPath, agentBinary, 0o755); err != nil {
+			return nil, err
+		}
+		if err := InstallSystemd(root, agentPath); err != nil {
+			return nil, err
+		}
+		if err := ActivateSystemd(root); err != nil {
+			return nil, err
+		}
+		return &InstallResult{
+			NodeID: existing.NodeID, TransportIP: existing.TransportIP,
+			NetworkID: existing.NetworkID, ControllerURL: endpoint, State: existing.State,
+		}, nil
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
 	exp, err := time.Parse(time.RFC3339, bundle.ExpiresAt)
 	if err != nil {
 		return nil, fmt.Errorf("bootstrap: bad expires_at")
@@ -72,12 +115,19 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 	if time.Now().UTC().After(exp) {
 		return nil, fmt.Errorf("bootstrap: join token expired")
 	}
-	endpoint := pickEndpoint(bundle.ControllerEndpoints)
-	if endpoint == "" {
-		return nil, fmt.Errorf("bootstrap: no controller endpoint")
+	if err := preflightNodeInstall(root); err != nil {
+		return nil, err
 	}
-	arch := AssetArch()
-	if err := verifyBootstrapSHA(endpoint, bundle.ControllerCAFingerprint, bundle.BootstrapSHA256, arch); err != nil {
+	endpoint, err := pickReachableEndpoint(bundle.ControllerEndpoints, bundle.ControllerCAFingerprint, bundle.BootstrapSHA256, arch)
+	if err != nil {
+		return nil, err
+	}
+	agentBinary, err := fetchAgent(endpoint, bundle, arch)
+	if err != nil {
+		return nil, err
+	}
+	agentPath := filepath.Join(root, "bin", "wiremesh-agent")
+	if err := writeFileAtomic(agentPath, agentBinary, 0o755); err != nil {
 		return nil, err
 	}
 	wgPriv, wgPubHex, err := generateWGKeypair()
@@ -92,16 +142,54 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := validateRegisterResponse(bundle, agentKey, resp); err != nil {
+		return nil, err
+	}
 	if err := persistState(root, bundle, wgPriv, wgPubHex, agentKey, csrPEM, endpoint, resp); err != nil {
 		return nil, err
 	}
-	if err := downloadAgent(endpoint, bundle, root, arch); err != nil {
+	if err := InstallSystemd(root, agentPath); err != nil {
+		return nil, err
+	}
+	if err := ActivateSystemd(root); err != nil {
 		return nil, err
 	}
 	return &InstallResult{
 		NodeID: resp.NodeID, TransportIP: resp.TransportIP,
 		NetworkID: bundle.NetworkID, ControllerURL: endpoint, State: resp.State,
 	}, nil
+}
+
+type existingIdentity struct {
+	NodeID                  string   `json:"node_id"`
+	NetworkID               string   `json:"network_id"`
+	TransportIP             string   `json:"transport_ip"`
+	State                   string   `json:"state"`
+	ControllerEndpoints     []string `json:"controller_endpoints"`
+	ControllerCommandPubkey string   `json:"controller_command_pubkey"`
+}
+
+func loadExistingIdentity(root string) (*existingIdentity, error) {
+	raw, err := os.ReadFile(filepath.Join(root, "identity.json"))
+	if err != nil {
+		return nil, err
+	}
+	var id existingIdentity
+	if err := json.Unmarshal(raw, &id); err != nil {
+		return nil, fmt.Errorf("bootstrap: invalid existing identity: %w", err)
+	}
+	if id.NodeID == "" || id.NetworkID == "" || id.TransportIP == "" {
+		return nil, fmt.Errorf("bootstrap: incomplete existing identity")
+	}
+	for _, name := range []string{
+		filepath.Join("keys", "agent.crt"), filepath.Join("keys", "agent.key"), filepath.Join("keys", "network.ca.pem"),
+	} {
+		info, err := os.Stat(filepath.Join(root, name))
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return nil, fmt.Errorf("bootstrap: existing identity is missing %s", name)
+		}
+	}
+	return &id, nil
 }
 
 type registerResponse struct {
@@ -113,11 +201,39 @@ type registerResponse struct {
 	State               string   `json:"state"`
 }
 
-func pickEndpoint(urls []string) string {
-	if len(urls) == 0 {
-		return ""
+func pickReachableEndpoint(urls []string, caFP, wantSHA, arch string) (string, error) {
+	var failures []string
+	for _, raw := range urls {
+		baseURL, err := validateControllerURL(raw)
+		if err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		if err := verifyBootstrapSHA(baseURL, caFP, wantSHA, arch); err != nil {
+			failures = append(failures, fmt.Sprintf("%s: %v", baseURL, err))
+			continue
+		}
+		return baseURL, nil
 	}
-	return urls[0]
+	if len(failures) == 0 {
+		return "", fmt.Errorf("bootstrap: no controller endpoint")
+	}
+	return "", fmt.Errorf("bootstrap: no usable controller endpoint: %s", strings.Join(failures, "; "))
+}
+
+func validateControllerURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("bootstrap: invalid controller HTTPS URL %q", raw)
+	}
+	port := 443
+	if u.Port() != "" {
+		port, err = strconv.Atoi(u.Port())
+	}
+	if err != nil || port < 1 || port > 65535 || domain.ValidateEndpoint(domain.Endpoint{Host: u.Hostname(), Port: uint16(port)}) != nil {
+		return "", fmt.Errorf("bootstrap: invalid controller HTTPS URL %q", raw)
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 func verifyBootstrapSHA(baseURL, caFP, wantSHA, arch string) error {
@@ -153,16 +269,39 @@ func tlsConfigPin(fingerprint string) *tls.Config {
 	want := strings.TrimPrefix(strings.TrimPrefix(fingerprint, "sha256:"), "SHA256:")
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS13,
-		InsecureSkipVerify: true, //nolint:gosec // pinned via VerifyPeerCertificate
-		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
-			for _, der := range rawCerts {
-				sum := sha256.Sum256(der)
+		InsecureSkipVerify: true, //nolint:gosec // verified below against the pinned CA and target hostname
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			if len(cs.PeerCertificates) == 0 {
+				return fmt.Errorf("bootstrap: controller certificate missing")
+			}
+			var pinnedCA *x509.Certificate
+			for _, cert := range cs.PeerCertificates {
+				sum := sha256.Sum256(cert.Raw)
 				got := hex.EncodeToString(sum[:])
 				if strings.EqualFold(got, want) {
-					return nil
+					pinnedCA = cert
+					break
 				}
 			}
-			return fmt.Errorf("bootstrap: ca fingerprint mismatch")
+			if pinnedCA == nil || !pinnedCA.IsCA {
+				return fmt.Errorf("bootstrap: ca fingerprint mismatch")
+			}
+			roots := x509.NewCertPool()
+			roots.AddCert(pinnedCA)
+			intermediates := x509.NewCertPool()
+			for _, cert := range cs.PeerCertificates[1:] {
+				if !cert.Equal(pinnedCA) {
+					intermediates.AddCert(cert)
+				}
+			}
+			_, err := cs.PeerCertificates[0].Verify(x509.VerifyOptions{
+				DNSName: cs.ServerName, Roots: roots, Intermediates: intermediates,
+				KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			})
+			if err != nil {
+				return fmt.Errorf("bootstrap: controller certificate verification: %w", err)
+			}
+			return nil
 		},
 	}
 }
@@ -227,11 +366,6 @@ func postRegister(baseURL string, b *join.Bundle, name, wgPub, csrPEM string) (*
 }
 
 func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *ecdsa.PrivateKey, csrPEM, controllerURL string, resp *registerResponse) error {
-	for _, d := range []string{"keys", "config/versions", "config", "state", "cache/assets", "logs"} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
-			return err
-		}
-	}
 	endpoints := resp.ControllerEndpoints
 	if len(endpoints) == 0 {
 		endpoints = []string{controllerURL}
@@ -246,8 +380,8 @@ func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *e
 		"controller_endpoints":      endpoints,
 		"controller_command_pubkey": b.ControllerCommandPubkey,
 	}
+	identityBytes := mustJSON(identity)
 	files := map[string][]byte{
-		filepath.Join(root, "identity.json"):          mustJSON(identity),
 		filepath.Join(root, "keys", "command.pub"):    []byte(b.ControllerCommandPubkey),
 		filepath.Join(root, "keys", "wg.key"):         []byte(wgPriv),
 		filepath.Join(root, "keys", "wg.pub"):         []byte(wgPub),
@@ -257,7 +391,7 @@ func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *e
 		filepath.Join(root, "config", "active.ref"):   []byte("0"),
 	}
 	// Legacy paths for T03 tests.
-	files[filepath.Join(root, "identity", "node.json")] = mustJSON(identity)
+	files[filepath.Join(root, "identity", "node.json")] = identityBytes
 	files[filepath.Join(root, "identity", "wg.key")] = []byte(wgPriv)
 	files[filepath.Join(root, "identity", "node.crt.pem")] = []byte(resp.NodeCertPEM)
 	files[filepath.Join(root, "identity", "network.ca.pem")] = []byte(resp.NetworkCAPEM)
@@ -267,17 +401,58 @@ func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *e
 			return err
 		}
 	}
-	if err := InstallSystemd(root, filepath.Join(root, "bin", "wiremesh-agent")); err != nil {
+	// identity.json is the local commit marker and is deliberately written last.
+	return writeFile0600(filepath.Join(root, "identity.json"), identityBytes)
+}
+
+func prepareRoot(root string) error {
+	abs, err := filepath.Abs(root)
+	if err != nil {
 		return err
+	}
+	volumeRoot := filepath.VolumeName(abs) + string(os.PathSeparator)
+	if filepath.Clean(abs) == filepath.Clean(volumeRoot) {
+		return fmt.Errorf("bootstrap: data directory must not be a filesystem root")
+	}
+	for _, d := range []string{"keys", "bin", "config/versions", "config", "state", "cache/assets", "logs"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
+			return err
+		}
+	}
+	probe, err := os.CreateTemp(root, ".install-probe-*")
+	if err != nil {
+		return fmt.Errorf("bootstrap: data directory is not writable: %w", err)
+	}
+	name := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(name)
+	return nil
+}
+
+func preflightNodeInstall(root string) error {
+	if err := prepareRoot(root); err != nil {
+		return err
+	}
+	if os.Getenv("WIREMESH_SKIP_SYSTEMD") == "1" {
+		return nil
+	}
+	if runtime.GOOS != "linux" || os.Geteuid() != 0 {
+		return fmt.Errorf("bootstrap: node installation requires Linux root privileges")
+	}
+	if _, err := exec.LookPath("systemctl"); err != nil {
+		return fmt.Errorf("bootstrap: systemd is required: %w", err)
+	}
+	if _, err := os.Stat("/run/systemd/system"); err != nil {
+		return fmt.Errorf("bootstrap: systemd is not running")
+	}
+	if _, err := exec.LookPath("nft"); err != nil {
+		return fmt.Errorf("bootstrap: nftables is required: %w", err)
 	}
 	return nil
 }
 
 func writeFile0600(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0o600)
+	return writeFileAtomic(path, data, 0o600)
 }
 
 func mustJSON(v any) []byte {
@@ -285,7 +460,7 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-func downloadAgent(baseURL string, b *join.Bundle, root, arch string) error {
+func fetchAgent(baseURL string, b *join.Bundle, arch string) ([]byte, error) {
 	if arch == "" {
 		arch = AssetArch()
 	}
@@ -296,37 +471,123 @@ func downloadAgent(baseURL string, b *join.Bundle, root, arch string) error {
 	base := strings.TrimRight(baseURL, "/")
 	var manifest release.Manifest
 	mresp, err := client.Get(base + "/api/v1/releases/stable")
-	if err == nil && mresp.StatusCode == http.StatusOK {
-		defer func() { _ = mresp.Body.Close() }()
-		_ = json.NewDecoder(mresp.Body).Decode(&manifest)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: release manifest: %w", err)
+	}
+	defer func() { _ = mresp.Body.Close() }()
+	if mresp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("bootstrap: release manifest http %d", mresp.StatusCode)
+	}
+	if err := json.NewDecoder(io.LimitReader(mresp.Body, 1<<20)).Decode(&manifest); err != nil {
+		return nil, fmt.Errorf("bootstrap: invalid release manifest: %w", err)
 	}
 	resp, err := client.Get(base + "/assets/agent/" + arch)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("bootstrap: agent asset http %d", resp.StatusCode)
+		return nil, fmt.Errorf("bootstrap: agent asset http %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
+		return nil, err
+	}
+	pub, err := sign.PublicFromBase64URL(b.ControllerCommandPubkey)
+	if err != nil {
+		return nil, fmt.Errorf("bootstrap: invalid controller command public key: %w", err)
+	}
+	if err := release.VerifyArtifact(manifest, pub, arch, body); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+func validateRegisterResponse(b *join.Bundle, agentKey *ecdsa.PrivateKey, resp *registerResponse) error {
+	if resp.NodeID == "" || resp.TransportIP == "" || resp.NodeCertPEM == "" || resp.NetworkCAPEM == "" {
+		return fmt.Errorf("bootstrap: incomplete register response")
+	}
+	if !strings.EqualFold(pki.FingerprintSHA256([]byte(resp.NetworkCAPEM)), b.ControllerCAFingerprint) {
+		return fmt.Errorf("bootstrap: register response CA fingerprint mismatch")
+	}
+	certBlock, _ := pem.Decode([]byte(resp.NodeCertPEM))
+	if certBlock == nil {
+		return fmt.Errorf("bootstrap: invalid node certificate")
+	}
+	cert, err := x509.ParseCertificate(certBlock.Bytes)
+	if err != nil {
 		return err
 	}
-	if manifest.SchemaVersion == 1 && b.ControllerCommandPubkey != "" {
-		pub, err := sign.PublicFromBase64URL(b.ControllerCommandPubkey)
-		if err == nil {
-			if err := release.VerifyArtifact(manifest, pub, arch, body); err != nil {
-				return err
-			}
+	wantPub, err := x509.MarshalPKIXPublicKey(&agentKey.PublicKey)
+	if err != nil {
+		return err
+	}
+	gotPub, err := x509.MarshalPKIXPublicKey(cert.PublicKey)
+	if err != nil || !bytes.Equal(gotPub, wantPub) {
+		return fmt.Errorf("bootstrap: node certificate key mismatch")
+	}
+	nodeID, err := pki.NodeIDFromCert(cert, b.NetworkID)
+	if err != nil || nodeID != resp.NodeID {
+		return fmt.Errorf("bootstrap: node certificate identity mismatch")
+	}
+	caBlock, _ := pem.Decode([]byte(resp.NetworkCAPEM))
+	if caBlock == nil {
+		return fmt.Errorf("bootstrap: invalid network CA")
+	}
+	caCert, err := x509.ParseCertificate(caBlock.Bytes)
+	if err != nil || !caCert.IsCA {
+		return fmt.Errorf("bootstrap: invalid network CA")
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(caCert)
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err != nil {
+		return fmt.Errorf("bootstrap: node certificate verification: %w", err)
+	}
+	transport, err := netip.ParsePrefix(resp.TransportIP)
+	if err != nil || !transport.Addr().Is4() || transport.Bits() != 32 || transport.String() != resp.TransportIP {
+		return fmt.Errorf("bootstrap: invalid transport address")
+	}
+	for i, endpoint := range resp.ControllerEndpoints {
+		normalized, err := validateControllerURL(endpoint)
+		if err != nil {
+			return err
 		}
+		resp.ControllerEndpoints[i] = normalized
 	}
-	binDir := filepath.Join(root, "bin")
-	if err := os.MkdirAll(binDir, 0o700); err != nil {
+	return nil
+}
+
+func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	dest := filepath.Join(binDir, "wiremesh-agent")
-	if err := os.WriteFile(dest, body, 0o755); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".wiremesh-*")
+	if err != nil {
 		return err
 	}
+	tmpName := tmp.Name()
+	ok := false
+	defer func() {
+		_ = tmp.Close()
+		if !ok {
+			_ = os.Remove(tmpName)
+		}
+	}()
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Chmod(mode); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	ok = true
 	return nil
 }

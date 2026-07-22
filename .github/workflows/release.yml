@@ -20,16 +20,22 @@ jobs:
           cache: true
 
       - name: Build linux binaries
+        env:
+          VERSION: ${{ github.ref_name }}
         run: |
           mkdir -p dist
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/wiremesh-control-linux-amd64 ./cmd/wiremesh-control
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/wiremesh-agent-linux-amd64 ./cmd/wiremesh-agent
-          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/wiremesh-bootstrap-linux-amd64 ./cmd/wiremesh-bootstrap
-          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/wiremesh-control-linux-arm64 ./cmd/wiremesh-control
-          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/wiremesh-agent-linux-arm64 ./cmd/wiremesh-agent
-          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="-s -w" -o dist/wiremesh-bootstrap-linux-arm64 ./cmd/wiremesh-bootstrap
+          COMMIT="$(git rev-parse --short HEAD)"
+          BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-s -w -X github.com/FengYuchen1314/anylink/internal/buildinfo.Version=${VERSION} -X github.com/FengYuchen1314/anylink/internal/buildinfo.Commit=${COMMIT} -X github.com/FengYuchen1314/anylink/internal/buildinfo.BuildTime=${BUILD_TIME}"
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="${LDFLAGS}" -o dist/wiremesh-control-linux-amd64 ./cmd/wiremesh-control
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="${LDFLAGS}" -o dist/wiremesh-agent-linux-amd64 ./cmd/wiremesh-agent
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags="${LDFLAGS}" -o dist/wiremesh-bootstrap-linux-amd64 ./cmd/wiremesh-bootstrap
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="${LDFLAGS}" -o dist/wiremesh-control-linux-arm64 ./cmd/wiremesh-control
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="${LDFLAGS}" -o dist/wiremesh-agent-linux-arm64 ./cmd/wiremesh-agent
+          GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -ldflags="${LDFLAGS}" -o dist/wiremesh-bootstrap-linux-arm64 ./cmd/wiremesh-bootstrap
           cp release/install-control.sh dist/install-control.sh
           cp release/uninstall.sh dist/uninstall.sh
+          (cd dist && sha256sum wiremesh-* install-control.sh uninstall.sh > SHA256SUMS)
 
       - name: Create GitHub Release
         run: |
@@ -43,9 +49,9 @@ jobs:
           curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/${{ github.ref_name }}/install-control.sh | sudo WIREMESH_ADMIN_PASSWORD='change-me' bash
           \`\`\`
 
-          ## With reverse proxy (plain HTTP mode)
+          ## With a local UI reverse proxy upstream
           \`\`\`bash
-          curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/${{ github.ref_name }}/install-control.sh | sudo WIREMESH_ADMIN_PASSWORD='change-me' WIREMESH_DISABLE_TLS=true bash
+          curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/${{ github.ref_name }}/install-control.sh | sudo WIREMESH_ADMIN_PASSWORD='change-me' WIREMESH_PROXY_LISTEN='127.0.0.1:8080' bash
           \`\`\`" \
             --generate-notes
         env:

@@ -63,13 +63,13 @@ const (
 
 // Operation is an async controller mutation (§19 operations).
 type Operation struct {
-	ID          OperationID
-	Type        OperationType
-	State       OperationState
-	RequestJSON string
-	ResultJSON  string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID          OperationID    `json:"id"`
+	Type        OperationType  `json:"type"`
+	State       OperationState `json:"state"`
+	RequestJSON string         `json:"request_json"`
+	ResultJSON  string         `json:"result_json,omitempty"`
+	CreatedAt   time.Time      `json:"created_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
 // ParticipantPhase tracks per-node progress within an operation.
@@ -89,11 +89,11 @@ const (
 
 // OperationParticipant is one node's role in an operation (§19 operation_participants).
 type OperationParticipant struct {
-	OperationID OperationID
-	NodeID      NodeID
-	Phase       ParticipantPhase
-	ErrorCode   string
-	UpdatedAt   time.Time
+	OperationID OperationID      `json:"operation_id"`
+	NodeID      NodeID           `json:"node_id"`
+	Phase       ParticipantPhase `json:"phase"`
+	ErrorCode   string           `json:"error_code,omitempty"`
+	UpdatedAt   time.Time        `json:"updated_at"`
 }
 
 // NodeConfigState tracks desired config rows on agents (§19 node_configs).
@@ -109,10 +109,10 @@ const (
 
 // NodeConfig is an immutable desired config version for a node.
 type NodeConfig struct {
-	NodeID     NodeID
-	Version    int64
-	ConfigJSON string
-	ConfigHash string
-	State      NodeConfigState
-	CreatedAt  time.Time
+	NodeID     NodeID          `json:"node_id"`
+	Version    int64           `json:"version"`
+	ConfigJSON string          `json:"config_json"`
+	ConfigHash string          `json:"config_hash"`
+	State      NodeConfigState `json:"state"`
+	CreatedAt  time.Time       `json:"created_at"`
 }

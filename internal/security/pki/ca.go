@@ -14,6 +14,7 @@ import (
 	"math/big"
 	"net"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -27,6 +28,10 @@ type Material struct {
 
 // GenerateNetworkCA creates a 10-year CA and control-plane leaf (§22).
 func GenerateNetworkCA(networkID, listenHost string) (*Material, error) {
+	listenHost = strings.TrimSpace(strings.Trim(listenHost, "[]"))
+	if listenHost == "" {
+		return nil, fmt.Errorf("pki: controller host required")
+	}
 	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
@@ -70,8 +75,13 @@ func GenerateNetworkCA(networkID, listenHost string) (*Material, error) {
 		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
 		URIs:         []*url.URL{uri},
-		DNSNames:     []string{listenHost, "localhost"},
+		DNSNames:     []string{"localhost"},
 		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+	}
+	if ip := net.ParseIP(listenHost); ip != nil {
+		leafTmpl.IPAddresses = append(leafTmpl.IPAddresses, ip)
+	} else {
+		leafTmpl.DNSNames = append(leafTmpl.DNSNames, listenHost)
 	}
 	leafDER, err := x509.CreateCertificate(rand.Reader, leafTmpl, caCert, &leafKey.PublicKey, caKey)
 	if err != nil {
@@ -92,6 +102,90 @@ func GenerateNetworkCA(networkID, listenHost string) (*Material, error) {
 		LeafCertPEM: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: leafDER}),
 		LeafKeyPEM:  leafKeyPEM,
 	}, nil
+}
+
+// ReissueControllerCertificate creates a fresh controller leaf under an
+// existing network CA. It is used to repair legacy IP hosts that were written
+// to DNS SANs instead of IP SANs without rotating the network trust root.
+func ReissueControllerCertificate(caCertPEM, caKeyPEM []byte, networkID, host string) ([]byte, []byte, error) {
+	return ReissueControllerCertificateForHosts(caCertPEM, caKeyPEM, networkID, []string{host})
+}
+
+// ReissueControllerCertificateForHosts issues one controller leaf covering all
+// active/candidate access hosts so endpoint validation can succeed before a
+// candidate is promoted.
+func ReissueControllerCertificateForHosts(caCertPEM, caKeyPEM []byte, networkID string, hosts []string) ([]byte, []byte, error) {
+	var normalized []string
+	seen := map[string]struct{}{}
+	for _, host := range hosts {
+		host = strings.TrimSpace(strings.Trim(host, "[]"))
+		if host == "" {
+			continue
+		}
+		if _, ok := seen[host]; ok {
+			continue
+		}
+		seen[host] = struct{}{}
+		normalized = append(normalized, host)
+	}
+	if len(normalized) == 0 {
+		return nil, nil, fmt.Errorf("pki: controller host required")
+	}
+	caBlock, _ := pem.Decode(caCertPEM)
+	if caBlock == nil {
+		return nil, nil, fmt.Errorf("pki: bad ca pem")
+	}
+	caCert, err := x509.ParseCertificate(caBlock.Bytes)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyBlock, _ := pem.Decode(caKeyPEM)
+	if keyBlock == nil {
+		return nil, nil, fmt.Errorf("pki: bad ca key")
+	}
+	caKey, err := x509.ParseECPrivateKey(keyBlock.Bytes)
+	if err != nil {
+		return nil, nil, err
+	}
+	leafKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 128))
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now().UTC()
+	uri, _ := url.Parse(fmt.Sprintf("spiffe://wiremesh/%s/control", networkID))
+	notAfter := now.Add(2 * 365 * 24 * time.Hour)
+	if caCert.NotAfter.Before(notAfter) {
+		notAfter = caCert.NotAfter
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: serial,
+		Subject:      pkix.Name{CommonName: "wiremesh-control"},
+		NotBefore:    now.Add(-time.Hour), NotAfter: notAfter,
+		KeyUsage:    x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		URIs:        []*url.URL{uri}, DNSNames: []string{"localhost"},
+		IPAddresses: []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")},
+	}
+	for _, host := range normalized {
+		if ip := net.ParseIP(host); ip != nil {
+			tmpl.IPAddresses = append(tmpl.IPAddresses, ip)
+		} else {
+			tmpl.DNSNames = append(tmpl.DNSNames, host)
+		}
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, caCert, &leafKey.PublicKey, caKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	keyPEM, err := marshalECPrivate(leafKey)
+	if err != nil {
+		return nil, nil, err
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), keyPEM, nil
 }
 
 // SignCSR issues a node leaf from CSR under the network CA (§7.3 step 6).

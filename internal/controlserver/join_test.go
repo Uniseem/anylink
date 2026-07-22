@@ -26,9 +26,10 @@ func TestJoinFlowInitTokenRegister(t *testing.T) {
 	t.Cleanup(func() { os.Unsetenv("WIREMESH_SKIP_SYSTEMD") })
 
 	root := t.TempDir()
+	assets := testNodeAssets(t)
 	pass := "test-admin-pass"
 	if err := control.Init(control.InitConfig{
-		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass,
+		DataDir: root, ListenHost: "127.0.0.1", ListenPort: 8443, AdminPassword: pass, AssetDir: assets,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +128,20 @@ func TestJoinFlowInitTokenRegister(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(nodeRoot, "identity", "node.crt.pem")); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func testNodeAssets(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, name := range []string{
+		"wiremesh-bootstrap-linux-amd64", "wiremesh-bootstrap-linux-arm64",
+		"wiremesh-agent-linux-amd64", "wiremesh-agent-linux-arm64",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("test-release-"+name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
 
 func TestControlInitIdempotent(t *testing.T) {

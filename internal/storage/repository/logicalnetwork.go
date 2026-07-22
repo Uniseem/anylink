@@ -123,6 +123,17 @@ func (s *Store) InsertMember(ctx context.Context, tx *sql.Tx, m domain.Member) e
 	return err
 }
 
+// UpsertMember adds a member or reactivates a previously removed membership.
+func (s *Store) UpsertMember(ctx context.Context, tx *sql.Tx, m domain.Member) error {
+	_, err := exec(ctx, tx, s.DB, `INSERT INTO logical_network_members (
+		logical_network_id, node_id, overlay_ip, joined_at, removed_at
+	) VALUES (?,?,?,?,NULL)
+	ON CONFLICT(logical_network_id, node_id) DO UPDATE SET
+		overlay_ip=excluded.overlay_ip, joined_at=excluded.joined_at, removed_at=NULL`,
+		m.NetworkID, m.NodeID, m.OverlayIP, m.JoinedAt.UTC().Format(time.RFC3339))
+	return err
+}
+
 // ListLiveMembers returns active members for a network.
 func (s *Store) ListLiveMembers(ctx context.Context, netID domain.LogicalNetworkID) ([]domain.Member, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT logical_network_id, node_id, overlay_ip, joined_at, removed_at
@@ -159,6 +170,17 @@ func (s *Store) InsertEdge(ctx context.Context, tx *sql.Tx, e domain.Edge) error
 		logical_network_id, physical_link_id, added_at, removed_at
 	) VALUES (?,?,?,?)`,
 		e.NetworkID, e.PhysicalLinkID, e.AddedAt.UTC().Format(time.RFC3339), nil)
+	return err
+}
+
+// UpsertEdge adds an edge or reactivates a previously removed edge.
+func (s *Store) UpsertEdge(ctx context.Context, tx *sql.Tx, e domain.Edge) error {
+	_, err := exec(ctx, tx, s.DB, `INSERT INTO logical_network_edges (
+		logical_network_id, physical_link_id, added_at, removed_at
+	) VALUES (?,?,?,NULL)
+	ON CONFLICT(logical_network_id, physical_link_id) DO UPDATE SET
+		added_at=excluded.added_at, removed_at=NULL`,
+		e.NetworkID, e.PhysicalLinkID, e.AddedAt.UTC().Format(time.RFC3339))
 	return err
 }
 
@@ -242,6 +264,51 @@ func (s *Store) SoftDeleteLogicalNetwork(ctx context.Context, tx *sql.Tx, id dom
 func (s *Store) RestoreLogicalNetwork(ctx context.Context, tx *sql.Tx, id domain.LogicalNetworkID, state domain.LogicalNetworkState) error {
 	_, err := exec(ctx, tx, s.DB, `UPDATE logical_networks SET state=?, deleted_at=NULL WHERE id=?`, state, id)
 	return err
+}
+
+// FinalizeLogicalNetworkDelete atomically retires a network and its topology.
+// It returns the formerly referenced links so their in-use state can be
+// recalculated after the transaction commits.
+func (s *Store) FinalizeLogicalNetworkDelete(ctx context.Context, id domain.LogicalNetworkID, now time.Time) ([]domain.PhysicalLinkID, error) {
+	var linkIDs []domain.PhysicalLinkID
+	err := s.WithTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, `SELECT physical_link_id FROM logical_network_edges
+			WHERE logical_network_id=? AND removed_at IS NULL`, id)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var linkID domain.PhysicalLinkID
+			if err := rows.Scan(&linkID); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			linkIDs = append(linkIDs, linkID)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		ts := now.UTC().Format(time.RFC3339)
+		if _, err := tx.ExecContext(ctx, `UPDATE logical_network_members SET removed_at=?
+			WHERE logical_network_id=? AND removed_at IS NULL`, ts, id); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE logical_network_edges SET removed_at=?
+			WHERE logical_network_id=? AND removed_at IS NULL`, ts, id); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE logical_networks SET state=?, deleted_at=? WHERE id=?`,
+			domain.NetworkDeleted, ts, id)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return linkIDs, nil
 }
 
 // PublishCompiledConfigs stores compiled configs and bumps desired version (T10/T11).
@@ -462,21 +529,23 @@ func (s *Store) RemoveNetworkMember(ctx context.Context, netID domain.LogicalNet
 			ts, netID, nodeID); err != nil {
 			return err
 		}
-		links, err := s.ListLivePhysicalLinks(ctx)
-		if err != nil {
+		_, err := exec(ctx, tx, s.DB, `UPDATE logical_network_edges SET removed_at=?
+			WHERE logical_network_id=? AND removed_at IS NULL AND physical_link_id IN (
+				SELECT id FROM physical_links WHERE initiator_node_id=? OR listener_node_id=?
+			)`, ts, netID, nodeID, nodeID)
+		return err
+	})
+}
+
+// RestoreNetworkMember restores a leaf membership and its single incident edge
+// after a configuration operation is rolled back.
+func (s *Store) RestoreNetworkMember(ctx context.Context, netID domain.LogicalNetworkID, nodeID domain.NodeID, linkID domain.PhysicalLinkID) error {
+	return s.WithTx(ctx, func(tx *sql.Tx) error {
+		if _, err := exec(ctx, tx, s.DB, `UPDATE logical_network_members SET removed_at=NULL WHERE logical_network_id=? AND node_id=?`, netID, nodeID); err != nil {
 			return err
 		}
-		for _, l := range links {
-			if l.InitiatorNodeID != nodeID && l.ListenerNodeID != nodeID {
-				continue
-			}
-			_, err := exec(ctx, tx, s.DB, `UPDATE logical_network_edges SET removed_at=? WHERE logical_network_id=? AND physical_link_id=? AND removed_at IS NULL`,
-				ts, netID, l.ID)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err := exec(ctx, tx, s.DB, `UPDATE logical_network_edges SET removed_at=NULL WHERE logical_network_id=? AND physical_link_id=?`, netID, linkID)
+		return err
 	})
 }
 

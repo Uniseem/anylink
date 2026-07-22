@@ -4,6 +4,7 @@
   <meta charset="utf-8"/>
   <title>WireMesh 控制台</title>
   <style>
+    * { box-sizing: border-box; }
     body { font-family: system-ui, sans-serif; margin: 1.5rem; }
     .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
     canvas { border: 1px solid #ccc; width: 100%; background: #fafafa; }
@@ -15,18 +16,30 @@
     input, select { margin-left: 0.25rem; }
     .warn { color: #c0392b; font-size: 13px; }
     .bar { background: #f8f8f8; padding: 0.5rem; margin-bottom: 0.75rem; font-size: 13px; }
+    .ok { color: #18794e; }
+    button { margin: 0.15rem; }
+    @media (max-width: 900px) {
+      body { margin: 0.75rem; }
+      .layout { grid-template-columns: 1fr; }
+      input, select { max-width: 100%; }
+    }
   </style>
 </head>
 <body>
   <h1>WireMesh 控制台</h1>
-  <label>Admin token <input id="token" size="40"/></label>
+  <div id="connection" class="bar">正在检查连接…</div>
+  <label>管理员密码 <input id="token" type="password" autocomplete="current-password" size="40"/></label>
   <div id="alerts" class="bar"></div>
   <section>
     <button onclick="refreshAll()">刷新拓扑</button>
     <button onclick="load('/api/v1/status')">状态</button>
     <button onclick="load('/api/v1/alerts')">告警</button>
     <button onclick="loadOperations()">操作中心</button>
-    <button onclick="createJoinToken()">生成 Join Token</button>
+    <select id="join-arch" aria-label="节点架构">
+      <option value="linux-amd64">Linux amd64</option>
+      <option value="linux-arm64">Linux arm64</option>
+    </select>
+    <button onclick="createJoinToken()">生成节点安装命令</button>
   </section>
   <div class="layout">
     <div>
@@ -83,11 +96,18 @@
       const text = await res.text();
       let body;
       try { body = JSON.parse(text); } catch { body = text; }
-      if (!res.ok) throw { status: res.status, body };
+      if (!res.ok) {
+        const error = new Error('HTTP ' + res.status);
+        error.status = res.status;
+        error.body = body;
+        throw error;
+      }
       return body;
     }
     async function load(path) {
-      document.getElementById('out').textContent = JSON.stringify(await api(path), null, 2);
+      try {
+        document.getElementById('out').textContent = JSON.stringify(await api(path), null, 2);
+      } catch (e) { showError(e); }
     }
     function fillSelect(sel, items, valueKey, labelFn) {
       sel.innerHTML = '';
@@ -117,11 +137,12 @@
       }
     }
     async function refreshAll() {
-      const [n, l, nets] = await Promise.all([
-        api('/api/v1/nodes'),
-        api('/api/v1/physical-links'),
-        api('/api/v1/logical-networks'),
-      ]);
+      try {
+        const [n, l, nets] = await Promise.all([
+          api('/api/v1/nodes'),
+          api('/api/v1/physical-links'),
+          api('/api/v1/logical-networks'),
+        ]);
       nodes = n.nodes || [];
       links = l.physical_links || [];
       networks = nets.logical_networks || [];
@@ -130,12 +151,13 @@
       fillSelect(document.getElementById('net-members'), nodes, 'id', x => x.name || x.id);
       fillSelect(document.getElementById('net-links'), links, 'id', x => (x.name || x.id) + ' (' + (x.state || x.State) + ')');
       fillSelect(document.getElementById('link-prepare'), links.filter(l => (l.state || l.State) === 'draft'), 'id', x => x.name || x.id);
-      fillSelect(document.getElementById('net-activate'), networks.filter(n => n.state === 'draft' || n.state === 'activating'), 'id', x => x.name || x.id);
+      fillSelect(document.getElementById('net-activate'), networks.filter(n => n.state === 'draft'), 'id', x => x.name || x.id);
       drawTopo();
       await refreshAlerts();
       document.getElementById('out').textContent = JSON.stringify({
         nodes: nodes.length, links: links.length, networks: networks.length,
       }, null, 2);
+      } catch (e) { showError(e); }
     }
     function selectedValues(sel) {
       return Array.from(sel.selectedOptions).map(o => o.value);
@@ -153,7 +175,7 @@
         document.getElementById('out').textContent = JSON.stringify(res, null, 2);
         await refreshAll();
       } catch (e) {
-        document.getElementById('out').textContent = JSON.stringify(e, null, 2);
+        showError(e);
       }
     }
     async function validateTree() {
@@ -171,7 +193,7 @@
       } catch (e) {
         msg.textContent = (e.body && (e.body.message || e.body.code)) || '验证失败';
         msg.style.color = '#c0392b';
-        document.getElementById('out').textContent = JSON.stringify(e, null, 2);
+        showError(e);
       }
     }
     async function createNetwork() {
@@ -187,7 +209,7 @@
         document.getElementById('out').textContent = JSON.stringify(res, null, 2);
         await refreshAll();
       } catch (e) {
-        document.getElementById('out').textContent = JSON.stringify(e, null, 2);
+        showError(e);
       }
     }
     function linkColor(state) {
@@ -205,9 +227,10 @@
     }
     async function createJoinToken() {
       try {
-        const res = await api('/api/v1/join-tokens', { method: 'POST', body: '{}' });
+        const arch = document.getElementById('join-arch').value;
+        const res = await api('/api/v1/join-tokens?arch=' + encodeURIComponent(arch), { method: 'POST', body: '{}' });
         document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+      } catch (e) { showError(e); }
     }
     async function prepareLink() {
       const id = document.getElementById('link-prepare').value;
@@ -216,7 +239,7 @@
         const res = await api('/api/v1/physical-links/' + id + '/prepare', { method: 'POST', body: '{}' });
         document.getElementById('out').textContent = JSON.stringify(res, null, 2);
         await refreshAll();
-      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+      } catch (e) { showError(e); }
     }
     async function simulateNetwork() {
       const id = document.getElementById('net-activate').value;
@@ -224,7 +247,7 @@
       try {
         const res = await api('/api/v1/logical-networks/' + id + '/simulate', { method: 'POST', body: '{}' });
         document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+      } catch (e) { showError(e); }
     }
     async function activateNetwork() {
       const id = document.getElementById('net-activate').value;
@@ -233,7 +256,7 @@
         const res = await api('/api/v1/logical-networks/' + id + '/activate', { method: 'POST', body: '{}' });
         document.getElementById('out').textContent = JSON.stringify(res, null, 2);
         await refreshAll();
-      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+      } catch (e) { showError(e); }
     }
     async function refreshAlerts() {
       try {
@@ -295,6 +318,37 @@
         ctx.fillText(n.name || n.id, p.x - 20, p.y + 28);
       });
     }
+    function showError(error) {
+      const payload = {
+        status: error && error.status,
+        message: error && error.message,
+        body: error && error.body,
+      };
+      document.getElementById('out').textContent = JSON.stringify(payload, null, 2);
+    }
+    async function checkConnection() {
+      const el = document.getElementById('connection');
+      try {
+        const health = await api('/healthz', { headers: { Authorization: '' } });
+        const browserURL = window.location.origin;
+        const proxy = window.location.protocol === 'http:';
+        el.className = 'bar ' + (proxy && !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname) ? 'warn' : 'ok');
+        el.textContent = proxy
+          ? `UI 当前通过 HTTP 打开（${browserURL}）。公网部署必须由 HTTPS 反向代理保护；Agent 仍使用 ${health.public_url || '原生 mTLS HTTPS 端口'}。`
+          : `UI HTTPS 已连接：${browserURL}；Agent 端点：${health.public_url || browserURL}`;
+      } catch (e) {
+        el.className = 'bar warn';
+        el.textContent = '控制器连接失败：' + (e.message || e);
+      }
+    }
+    document.getElementById('token').addEventListener('keydown', event => {
+      if (event.key === 'Enter') refreshAll();
+    });
+    window.addEventListener('unhandledrejection', event => {
+      event.preventDefault();
+      showError(event.reason);
+    });
+    checkConnection();
   </script>
 </body>
 </html>

@@ -44,24 +44,24 @@ func (s LogicalNetworkState) IsTerminal() bool {
 
 // LogicalNetwork is a named tree overlay (§9.1).
 type LogicalNetwork struct {
-	ID           LogicalNetworkID
-	Name         string
-	CIDR         string // e.g. 10.200.0.0/24
-	DisplayColor string
-	Description  string
-	State        LogicalNetworkState
-	Revision     int64
-	CreatedAt    time.Time
-	DeletedAt    *time.Time
+	ID           LogicalNetworkID    `json:"id"`
+	Name         string              `json:"name"`
+	CIDR         string              `json:"cidr"` // e.g. 10.200.0.0/24
+	DisplayColor string              `json:"display_color"`
+	Description  string              `json:"description"`
+	State        LogicalNetworkState `json:"state"`
+	Revision     int64               `json:"revision"`
+	CreatedAt    time.Time           `json:"created_at"`
+	DeletedAt    *time.Time          `json:"deleted_at,omitempty"`
 }
 
 // Member is a node membership row with overlay /32 (§9.1 / §5.2).
 type Member struct {
-	NetworkID LogicalNetworkID
-	NodeID    NodeID
-	OverlayIP string // /32 only
-	JoinedAt  time.Time
-	RemovedAt *time.Time
+	NetworkID LogicalNetworkID `json:"network_id"`
+	NodeID    NodeID           `json:"node_id"`
+	OverlayIP string           `json:"overlay_ip"` // /32 only
+	JoinedAt  time.Time        `json:"joined_at"`
+	RemovedAt *time.Time       `json:"removed_at,omitempty"`
 }
 
 func (m Member) IsLive() bool {
@@ -70,10 +70,10 @@ func (m Member) IsLive() bool {
 
 // Edge binds a logical network to a physical link (§9.1).
 type Edge struct {
-	NetworkID      LogicalNetworkID
-	PhysicalLinkID PhysicalLinkID
-	AddedAt        time.Time
-	RemovedAt      *time.Time
+	NetworkID      LogicalNetworkID `json:"network_id"`
+	PhysicalLinkID PhysicalLinkID   `json:"physical_link_id"`
+	AddedAt        time.Time        `json:"added_at"`
+	RemovedAt      *time.Time       `json:"removed_at,omitempty"`
 }
 
 func (e Edge) IsLive() bool {

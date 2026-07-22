@@ -57,6 +57,18 @@ func (s *Store) GetNode(ctx context.Context, id domain.NodeID) (*domain.Node, er
 	return scanNode(row)
 }
 
+// GetNodeTx loads a node through an existing transaction.
+func (s *Store) GetNodeTx(ctx context.Context, tx *sql.Tx, id domain.NodeID) (*domain.Node, error) {
+	if tx == nil {
+		return s.GetNode(ctx, id)
+	}
+	row := tx.QueryRowContext(ctx, `SELECT
+		id, name, transport_ip, wg_public_key, wg_listen_port, state,
+		desired_config_version, applied_config_version, created_at, deleted_at
+		FROM nodes WHERE id=?`, id)
+	return scanNode(row)
+}
+
 // ListLiveNodes returns nodes without deleted_at.
 func (s *Store) ListLiveNodes(ctx context.Context) ([]domain.Node, error) {
 	rows, err := s.DB.QueryContext(ctx, `SELECT

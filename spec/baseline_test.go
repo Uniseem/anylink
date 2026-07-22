@@ -62,3 +62,31 @@ func TestReleaseManifestPlaceholder(t *testing.T) {
 		t.Fatal("manifest product must be wiremesh")
 	}
 }
+
+func TestLifecycleScriptsContainCompleteSafetyChecks(t *testing.T) {
+	root := repoRoot(t)
+	install, err := os.ReadFile(filepath.Join(root, "release", "install-control.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"SHA256SUMS", "systemctl enable --now", "WIREMESH_PROXY_LISTEN", "health_check"} {
+		if !strings.Contains(string(install), want) {
+			t.Fatalf("installer missing %q", want)
+		}
+	}
+	if strings.Contains(string(install), "wiremesh-bootstrap-placeholder") {
+		t.Fatal("installer still permits placeholder node assets")
+	}
+	uninstall, err := os.ReadFile(filepath.Join(root, "release", "uninstall.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"uninstall_agent", "uninstall_controller", "safe_purge_dir", "ip link delete dev wgmesh0"} {
+		if !strings.Contains(string(uninstall), want) {
+			t.Fatalf("uninstaller missing %q", want)
+		}
+	}
+	if strings.Contains(string(uninstall), `"$0" controller`) {
+		t.Fatal("piped all-mode still recurses through $0")
+	}
+}

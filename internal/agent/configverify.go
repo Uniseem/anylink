@@ -24,14 +24,18 @@ func VerifyDesiredConfig(raw []byte, wantHash, sigHex string, cmdPub ed25519.Pub
 	if wantHash != "" && got != wantHash {
 		return fmt.Errorf("agent: config hash mismatch")
 	}
-	if sigHex != "" && len(cmdPub) > 0 {
-		sig, err := hex.DecodeString(sigHex)
-		if err != nil {
-			return err
-		}
-		if !sign.Verify(cmdPub, raw, sig) {
-			return fmt.Errorf("agent: invalid config signature")
-		}
+	if len(cmdPub) != ed25519.PublicKeySize {
+		return fmt.Errorf("agent: controller command public key unavailable")
+	}
+	if sigHex == "" {
+		return fmt.Errorf("agent: config signature required")
+	}
+	sig, err := hex.DecodeString(sigHex)
+	if err != nil {
+		return err
+	}
+	if !sign.Verify(cmdPub, raw, sig) {
+		return fmt.Errorf("agent: invalid config signature")
 	}
 	return nil
 }

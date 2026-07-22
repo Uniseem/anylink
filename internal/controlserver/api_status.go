@@ -90,7 +90,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	limit := 100
 	if q := r.URL.Query().Get("limit"); q != "" {
-		if n, err := strconv.Atoi(q); err == nil {
+		if n, err := strconv.Atoi(q); err == nil && n > 0 && n <= 1000 {
 			limit = n
 		}
 	}

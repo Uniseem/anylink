@@ -12,8 +12,8 @@ import (
 // Endpoint is a link-scoped UDP reachability target (§1.2 / §4 invariant 9).
 // Only the initiator peer stores this; it is not a node-global attribute.
 type Endpoint struct {
-	Host string // IP or DNS name
-	Port uint16
+	Host string `json:"host"` // IP or DNS name
+	Port uint16 `json:"port"`
 }
 
 func (e Endpoint) String() string {
@@ -37,12 +37,32 @@ func ValidateEndpoint(e Endpoint) error {
 		return codedError{Code: apperror.InvalidEndpoint, Msg: "invalid endpoint host"}
 	}
 	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsUnspecified() {
+			return codedError{Code: apperror.InvalidEndpoint, Msg: "unspecified endpoint host"}
+		}
 		return nil
 	}
-	if len(host) > 253 || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+	if !validDNSHost(host) {
 		return codedError{Code: apperror.InvalidEndpoint, Msg: "invalid endpoint host"}
 	}
 	return nil
+}
+
+func validDNSHost(host string) bool {
+	if len(host) == 0 || len(host) > 253 || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 type codedError struct {

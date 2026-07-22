@@ -5,8 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,12 +30,21 @@ var (
 
 const DefaultDataDir = "/var/lib/wiremesh-control"
 
+const partialInitMarker = ".wiremesh-control-partial-init"
+
 // InitConfig configures first-time controller setup (§7.1).
 type InitConfig struct {
 	DataDir       string
 	ListenHost    string
 	ListenPort    int
+	PublicURL     string
 	AdminPassword string
+	AssetDir      string
+	RequireAssets bool
+	ServiceBinary string
+	ServiceUser   string
+	ListenAddr    string
+	ProxyListen   string
 }
 
 // IdentityJSON is persisted controller metadata.
@@ -39,6 +52,7 @@ type IdentityJSON struct {
 	NetworkID  string `json:"network_id"`
 	ListenHost string `json:"listen_host"`
 	ListenPort int    `json:"listen_port"`
+	PublicURL  string `json:"public_url"`
 	CreatedAt  string `json:"created_at"`
 }
 
@@ -48,18 +62,27 @@ func Init(cfg InitConfig) error {
 	if root == "" {
 		root = DefaultDataDir
 	}
+	if err := validateDataDir(root); err != nil {
+		return err
+	}
 	if cfg.ListenPort == 0 {
 		cfg.ListenPort = 8443
-	}
-	if cfg.ListenHost == "" {
-		cfg.ListenHost = "localhost"
 	}
 	if cfg.AdminPassword == "" {
 		return fmt.Errorf("control: admin password required")
 	}
+	publicURL, publicHost, publicPort, err := resolvePublicURL(cfg)
+	if err != nil {
+		return err
+	}
 	idPath := filepath.Join(root, "identity", "identity.json")
 	if _, err := os.Stat(idPath); err == nil {
 		return ErrAlreadyInitialized
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	if err := preparePartialInit(root); err != nil {
+		return err
 	}
 	for _, d := range []string{"identity", "assets", "cache", "logs"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
@@ -67,7 +90,7 @@ func Init(cfg InitConfig) error {
 		}
 	}
 	networkID := uuid.NewString()
-	mat, err := pki.GenerateNetworkCA(networkID, cfg.ListenHost)
+	mat, err := pki.GenerateNetworkCA(networkID, publicHost)
 	if err != nil {
 		return err
 	}
@@ -104,25 +127,9 @@ func Init(cfg InitConfig) error {
 	if err := write0600(filepath.Join(root, "identity", "admin.json"), adminBytes); err != nil {
 		return err
 	}
-	id := IdentityJSON{
-		NetworkID: networkID, ListenHost: cfg.ListenHost,
-		ListenPort: cfg.ListenPort, CreatedAt: time.Now().UTC().Format(time.RFC3339),
-	}
-	idBytes, _ := json.MarshalIndent(id, "", "  ")
-	if err := write0600(idPath, idBytes); err != nil {
+	if err := installReleaseAssets(cfg.AssetDir, root, cfg.RequireAssets); err != nil {
 		return err
 	}
-	for _, arch := range []string{"linux-amd64", "linux-arm64"} {
-		p := filepath.Join(root, "assets", "wiremesh-bootstrap-"+arch)
-		if err := write0700(p, []byte("wiremesh-bootstrap-placeholder\n")); err != nil {
-			return err
-		}
-		ap := filepath.Join(root, "assets", "wiremesh-agent-"+arch)
-		if err := write0700(ap, []byte("wiremesh-agent-placeholder\n")); err != nil {
-			return err
-		}
-	}
-	copyBuiltAssets(root)
 	if err := writeReleaseManifest(root, cmdKey); err != nil {
 		return err
 	}
@@ -138,11 +145,103 @@ func Init(cfg InitConfig) error {
 	}
 	ep := domain.ControllerEndpoint{
 		ID:     domain.ControllerEndpointID(uuid.NewString()),
-		Scheme: "https", Host: cfg.ListenHost, Port: uint16(cfg.ListenPort),
+		Scheme: "https", Host: publicHost, Port: uint16(publicPort),
 		Priority: 10, State: domain.EndpointActivePrimary,
 		CreatedAt: time.Now().UTC(),
 	}
-	return st.InsertControllerEndpoint(ctx, nil, ep)
+	if err := st.InsertControllerEndpoint(ctx, nil, ep); err != nil {
+		return err
+	}
+	id := IdentityJSON{
+		NetworkID: networkID, ListenHost: publicHost, ListenPort: cfg.ListenPort,
+		PublicURL: publicURL, CreatedAt: time.Now().UTC().Format(time.RFC3339),
+	}
+	idBytes, err := json.MarshalIndent(id, "", "  ")
+	if err != nil {
+		return err
+	}
+	// identity.json is the commit marker. Writing it last keeps failed installs
+	// retryable instead of reporting a partially initialized controller as done.
+	if err := os.Remove(filepath.Join(root, partialInitMarker)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return write0600(idPath, idBytes)
+}
+
+func validateDataDir(root string) error {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return err
+	}
+	volumeRoot := filepath.VolumeName(abs) + string(os.PathSeparator)
+	if filepath.Clean(abs) == filepath.Clean(volumeRoot) {
+		return fmt.Errorf("control: data directory must not be a filesystem root")
+	}
+	if info, statErr := os.Lstat(abs); statErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("control: data directory must not be a symbolic link")
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("control: data directory is not a directory")
+		}
+	} else if !os.IsNotExist(statErr) {
+		return statErr
+	}
+	return nil
+}
+
+func preparePartialInit(root string) error {
+	entries, err := os.ReadDir(root)
+	if os.IsNotExist(err) {
+		if err := os.MkdirAll(root, 0o700); err != nil {
+			return err
+		}
+		entries = nil
+	} else if err != nil {
+		return err
+	}
+	if len(entries) > 0 && !hasPartialInitEvidence(root) {
+		return fmt.Errorf("control: refusing to initialize non-empty directory without WireMesh state: %s", root)
+	}
+	if len(entries) > 0 {
+		if err := cleanupPartialInit(root); err != nil {
+			return err
+		}
+	}
+	return write0600(filepath.Join(root, partialInitMarker), []byte("wiremesh-control partial initialization\n"))
+}
+
+func hasPartialInitEvidence(root string) bool {
+	for _, path := range []string{
+		filepath.Join(root, partialInitMarker),
+		filepath.Join(root, "identity", "ca.crt.pem"),
+		filepath.Join(root, "identity", "ca.key.pem"),
+		filepath.Join(root, "identity", "control.crt.pem"),
+		filepath.Join(root, "identity", "command_sign.key"),
+		filepath.Join(root, "systemd", controlSystemdUnit),
+	} {
+		if _, err := os.Lstat(path); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func cleanupPartialInit(root string) error {
+	for _, path := range []string{
+		filepath.Join(root, "identity"),
+		filepath.Join(root, "assets"),
+		filepath.Join(root, "systemd"),
+		filepath.Join(root, "control.db"),
+		filepath.Join(root, "control.db-wal"),
+		filepath.Join(root, "control.db-shm"),
+		filepath.Join(root, partialInitMarker),
+	} {
+		if err := os.RemoveAll(path); err != nil {
+			return fmt.Errorf("control: clean partial initialization %s: %w", path, err)
+		}
+	}
+	return nil
 }
 
 // LoadIdentity reads identity/identity.json.
@@ -158,7 +257,54 @@ func LoadIdentity(root string) (*IdentityJSON, error) {
 	if err := json.Unmarshal(b, &id); err != nil {
 		return nil, err
 	}
+	if id.PublicURL == "" && id.ListenHost != "" && id.ListenPort > 0 {
+		id.PublicURL = domain.ControllerEndpoint{
+			Scheme: "https", Host: id.ListenHost, Port: uint16(id.ListenPort),
+		}.BaseURL()
+	}
 	return &id, nil
+}
+
+func resolvePublicURL(cfg InitConfig) (canonical, host string, publicPort int, err error) {
+	if cfg.ListenPort < 1 || cfg.ListenPort > 65535 {
+		return "", "", 0, fmt.Errorf("control: listen port must be between 1 and 65535")
+	}
+	raw := strings.TrimSpace(cfg.PublicURL)
+	if raw == "" {
+		host = strings.TrimSpace(strings.Trim(cfg.ListenHost, "[]"))
+		if host == "" {
+			host = "localhost"
+		}
+		if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+			return "", "", 0, fmt.Errorf("control: wildcard listen host %q is not a reachable public host; set --public-url", host)
+		}
+		raw = (&url.URL{Scheme: "https", Host: net.JoinHostPort(host, strconv.Itoa(cfg.ListenPort))}).String()
+	}
+	u, parseErr := url.Parse(raw)
+	if parseErr != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+		return "", "", 0, fmt.Errorf("control: public URL must be an absolute https://host[:port] URL")
+	}
+	host = u.Hostname()
+	if host == "" {
+		return "", "", 0, fmt.Errorf("control: public URL host required")
+	}
+	if ip := net.ParseIP(strings.Trim(host, "[]")); ip != nil && ip.IsUnspecified() {
+		return "", "", 0, fmt.Errorf("control: wildcard public URL host is not reachable")
+	}
+	portText := u.Port()
+	if portText == "" {
+		publicPort = 443
+	} else {
+		publicPort, err = strconv.Atoi(portText)
+		if err != nil || publicPort < 1 || publicPort > 65535 {
+			return "", "", 0, fmt.Errorf("control: public URL port must be between 1 and 65535")
+		}
+	}
+	if err := domain.ValidateEndpoint(domain.Endpoint{Host: host, Port: uint16(publicPort)}); err != nil {
+		return "", "", 0, fmt.Errorf("control: invalid public URL host: %w", err)
+	}
+	canonical = domain.ControllerEndpoint{Scheme: "https", Host: host, Port: uint16(publicPort)}.BaseURL()
+	return canonical, host, publicPort, nil
 }
 
 // LoadAdminHash reads Argon2id admin hash.
@@ -175,11 +321,4 @@ func write0600(path string, b []byte) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o600)
-}
-
-func write0700(path string, b []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o700)
 }

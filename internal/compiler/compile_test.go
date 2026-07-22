@@ -71,6 +71,39 @@ func TestGoldenTreeAllowedIPs(t *testing.T) {
 	}
 }
 
+func TestCompileIsDeterministicAndFormatsIPv6Endpoint(t *testing.T) {
+	now := time.Now().UTC()
+	input := compiler.Input{
+		Nodes: map[domain.NodeID]domain.Node{
+			"node-a": {ID: "node-a", TransportIP: "100.127.0.1/32", WGPublicKey: "ka", WGListenPort: 51820, CreatedAt: now},
+			"node-b": {ID: "node-b", TransportIP: "100.127.0.2/32", WGPublicKey: "kb", WGListenPort: 51820, CreatedAt: now},
+		},
+		Links: map[domain.PhysicalLinkID]domain.PhysicalLink{
+			"link-ab": {
+				ID: "link-ab", InitiatorNodeID: "node-a", ListenerNodeID: "node-b",
+				Endpoint: domain.Endpoint{Host: "2001:db8::10", Port: 51820}, State: domain.LinkReadyUnused, CreatedAt: now,
+			},
+		},
+		ConfigVersion: 2,
+	}
+	var firstHash string
+	for i := 0; i < 20; i++ {
+		res, err := compiler.Compile(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := res.Configs["node-a"]
+		if got := findPeer(cfg, "node-b").Endpoint; got != "[2001:db8::10]:51820" {
+			t.Fatalf("IPv6 endpoint=%q", got)
+		}
+		if i == 0 {
+			firstHash = cfg.ConfigHash
+		} else if cfg.ConfigHash != firstHash {
+			t.Fatalf("nondeterministic config hash: %s != %s", cfg.ConfigHash, firstHash)
+		}
+	}
+}
+
 func findPeer(cfg *domain.DesiredConfig, id string) domain.WireGuardPeer {
 	for _, p := range cfg.WireGuard.Peers {
 		if p.NodeID == id {

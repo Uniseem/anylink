@@ -2,6 +2,10 @@ package agent
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
 	"github.com/FengYuchen1314/anylink/internal/firewallmgr"
@@ -32,11 +36,44 @@ func (a *ConfigApplier) ApplyDesired(raw []byte, dataDir string) error {
 	if err := a.WireGuard.ApplyWireGuard(cfg, priv); err != nil {
 		return err
 	}
+	if err := captureOriginalSysctls(dataDir, cfg.WireGuard.InterfaceName); err != nil {
+		return err
+	}
 	if err := a.Netlink.Apply(cfg); err != nil {
 		return err
 	}
 	if a.Firewall != nil {
 		if err := a.Firewall.Apply(cfg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func captureOriginalSysctls(dataDir, _ string) error {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	items := []struct {
+		name string
+		path string
+	}{
+		{name: "original-ip-forward", path: "/proc/sys/net/ipv4/ip_forward"},
+	}
+	for _, item := range items {
+		dest := filepath.Join(dataDir, "state", item.name)
+		if info, err := os.Stat(dest); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			continue
+		}
+		raw, err := os.ReadFile(item.path)
+		if err != nil {
+			return fmt.Errorf("agent: capture sysctl %s: %w", item.path, err)
+		}
+		value := strings.TrimSpace(string(raw))
+		if value == "" {
+			return fmt.Errorf("agent: empty sysctl %s", item.path)
+		}
+		if err := writeAtomic(dest, []byte(value+"\n"), 0o600); err != nil {
 			return err
 		}
 	}

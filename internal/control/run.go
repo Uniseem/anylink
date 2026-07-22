@@ -17,7 +17,7 @@ import (
 type RunConfig struct {
 	DataDir     string
 	ListenAddr  string
-	DisableTLS  bool
+	ProxyListen string
 	BaseContext context.Context
 }
 
@@ -60,11 +60,11 @@ func Run(cfg RunConfig) error {
 	srv := controlserver.New(controlserver.Config{
 		DataDir: root,
 		Identity: controlserver.Identity{
-			NetworkID: id.NetworkID, ListenHost: id.ListenHost, ListenPort: id.ListenPort,
+			NetworkID: id.NetworkID, ListenHost: id.ListenHost,
+			ListenPort: id.ListenPort, PublicURL: id.PublicURL,
 		},
 		Admin: admin, Store: st,
 		ListenAddr: addr, CACertPEM: caPEM, CAKeyPEM: caKeyPEM, LeafCert: leaf,
-		DisableTLS: cfg.DisableTLS,
 	})
 	ctx := cfg.BaseContext
 	if ctx == nil {
@@ -72,5 +72,5 @@ func Run(cfg RunConfig) error {
 		ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 	}
-	return srv.ListenAndServe(ctx, addr)
+	return srv.ListenAndServeWithProxy(ctx, addr, cfg.ProxyListen)
 }

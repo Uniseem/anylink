@@ -9,15 +9,19 @@ import (
 
 // RequestMeta is stored in operations.request_json.
 type RequestMeta struct {
-	LogicalNetworkID     string          `json:"logical_network_id,omitempty"`
-	PhysicalLinkID       string          `json:"physical_link_id,omitempty"`
-	NodeID               string          `json:"node_id,omitempty"`
-	ParentNodeID         string          `json:"parent_node_id,omitempty"`
-	InitiatorNodeID      string          `json:"initiator_node_id,omitempty"`
-	ListenerNodeID       string          `json:"listener_node_id,omitempty"`
-	PreviousLinkState    string          `json:"previous_link_state,omitempty"`
-	ControllerEndpointID string          `json:"controller_endpoint_id,omitempty"`
-	ActivationOrder      []domain.NodeID `json:"activation_order,omitempty"`
+	LogicalNetworkID                 string            `json:"logical_network_id,omitempty"`
+	PhysicalLinkID                   string            `json:"physical_link_id,omitempty"`
+	NodeID                           string            `json:"node_id,omitempty"`
+	ParentNodeID                     string            `json:"parent_node_id,omitempty"`
+	InitiatorNodeID                  string            `json:"initiator_node_id,omitempty"`
+	ListenerNodeID                   string            `json:"listener_node_id,omitempty"`
+	PreviousLinkState                string            `json:"previous_link_state,omitempty"`
+	PreviousEndpointHost             string            `json:"previous_endpoint_host,omitempty"`
+	PreviousEndpointPort             uint16            `json:"previous_endpoint_port,omitempty"`
+	PreviousNetworkState             string            `json:"previous_network_state,omitempty"`
+	ControllerEndpointID             string            `json:"controller_endpoint_id,omitempty"`
+	PreviousControllerEndpointStates map[string]string `json:"previous_controller_endpoint_states,omitempty"`
+	ActivationOrder                  []domain.NodeID   `json:"activation_order,omitempty"`
 }
 
 // BuildActivationOrder returns deterministic ACTIVATE sequence (§15.2).

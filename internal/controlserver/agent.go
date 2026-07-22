@@ -2,7 +2,9 @@ package controlserver
 
 import (
 	"crypto/x509"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,10 +18,6 @@ import (
 )
 
 func (s *Server) nodeFromRequest(r *http.Request) (domain.NodeID, *x509.Certificate, error) {
-	if s.cfg.DisableTLS {
-		// Running behind reverse proxy — agent mTLS is not available on this listener.
-		return "", nil, errAgentUnauthorized
-	}
 	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
 		return "", nil, errAgentUnauthorized
 	}
@@ -35,13 +33,9 @@ func (s *Server) orchestrator() (*Orchestrator, error) {
 	keyPath := filepath.Join(s.cfg.DataDir, "identity", "command_sign.key")
 	priv, err := sign.LoadPrivate(keyPath)
 	if err != nil {
-		if os.IsNotExist(err) {
-			// Fresh/partial installs may not have a signing key yet.
-			return &Orchestrator{Store: s.cfg.Store}, nil
-		}
 		return nil, err
 	}
-	return &Orchestrator{Store: s.cfg.Store, SignKey: priv}, nil
+	return &Orchestrator{Store: s.cfg.Store, SignKey: priv, DataDir: s.cfg.DataDir}, nil
 }
 
 func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +62,10 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	now := time.Now().UTC()
 	if err := s.cfg.Store.RecordHeartbeat(ctx, nodeID, req.AppliedConfigVersion, req.AgentVersion, now); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, "node enrollment is not active", http.StatusForbidden)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -108,23 +106,21 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	writeJSON(w, http.StatusOK, heartbeatResponse(node, cmd))
+}
+
+func heartbeatResponse(node *domain.Node, cmd *domain.ConfigCommand) map[string]any {
 	out := map[string]any{
 		"node_state":             node.State,
 		"desired_config_version": node.DesiredConfigVersion,
 	}
+	// HeartbeatCommand is the single authority for config delivery. In particular,
+	// ConfigCmdNone can mean that a two-phase operation is deliberately waiting for
+	// another participant; falling back to APPLY here would bypass activation order.
 	if cmd != nil && cmd.Action != domain.ConfigCmdNone {
 		out["config_command"] = cmd
-	} else if node.DesiredConfigVersion > req.AppliedConfigVersion {
-		cfg, hash, err := s.cfg.Store.GetNodeConfig(ctx, nodeID, node.DesiredConfigVersion)
-		if err == nil && len(cfg) > 0 {
-			out["desired_config"] = json.RawMessage(cfg)
-			out["config_command"] = &domain.ConfigCommand{
-				Action: domain.ConfigCmdApply, ConfigVersion: node.DesiredConfigVersion,
-				DesiredConfig: json.RawMessage(cfg), ConfigHash: hash, Signature: orch.signConfig(cfg),
-			}
-		}
 	}
-	writeJSON(w, http.StatusOK, out)
+	return out
 }
 
 var errAgentUnauthorized = domainError("unauthorized")

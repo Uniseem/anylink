@@ -2,6 +2,7 @@ package domain
 
 import (
 	"net/netip"
+	"strings"
 
 	"github.com/FengYuchen1314/anylink/internal/apperror"
 )
@@ -86,7 +87,9 @@ func CIDRsOverlap(a, b string) (bool, error) {
 
 // ValidateLogicalNetworkCIDR rejects overlaps with existing live networks.
 func ValidateLogicalNetworkCIDR(cidr string, existing []LogicalNetwork) error {
-	if _, err := netip.ParsePrefix(cidr); err != nil {
+	cidr = strings.TrimSpace(cidr)
+	prefix, err := netip.ParsePrefix(cidr)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() > 30 || prefix.Masked().String() != cidr {
 		return codedError{Code: apperror.NetworkCIDROverlap, Msg: "invalid cidr"}
 	}
 	for _, n := range existing {
