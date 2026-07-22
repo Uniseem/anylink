@@ -333,7 +333,9 @@ func (s *Server) handleAddLeafLogicalNetwork(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id), "node_id": req.NodeID})
+	reqJSON, _ := json.Marshal(map[string]string{
+		"logical_network_id": string(id), "node_id": req.NodeID, "parent_node_id": req.ParentNodeID,
+	})
 	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeAddLeaf, string(reqJSON)); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

@@ -78,8 +78,9 @@ func (r *TransactionRunner) activate(cmd *domain.ConfigCommand) error {
 		return fmt.Errorf("agent: no transaction for activate")
 	}
 	_ = cmd
+	prev, _ := r.Store.ActiveVersion()
 	if err := r.Store.SaveTransaction(&Transaction{
-		Phase: "activating", Version: tx.Version, OperationID: tx.OperationID,
+		Phase: "activating", Version: tx.Version, PreviousVersion: prev, OperationID: tx.OperationID,
 	}); err != nil {
 		return err
 	}
@@ -87,7 +88,7 @@ func (r *TransactionRunner) activate(cmd *domain.ConfigCommand) error {
 		return err
 	}
 	return r.Store.SaveTransaction(&Transaction{
-		Phase: "committed", Version: tx.Version, OperationID: tx.OperationID,
+		Phase: "committed", Version: tx.Version, PreviousVersion: prev, OperationID: tx.OperationID,
 	})
 }
 
@@ -101,17 +102,28 @@ func (r *TransactionRunner) rollback(cmd *domain.ConfigCommand) error {
 	if err != nil {
 		return err
 	}
-	if tx != nil {
-		prev, _ := r.Store.ActiveVersion()
-		if prev > 0 {
-			raw, err := r.Store.LoadVersion(prev)
-			if err == nil && len(raw) > 0 {
-				_ = r.Applier.ApplyDesired(raw, r.Root)
+	prev := int64(0)
+	if tx != nil && tx.PreviousVersion > 0 {
+		prev = tx.PreviousVersion
+	} else if cmd != nil && cmd.ConfigVersion > 0 {
+		prev = cmd.ConfigVersion
+	}
+	if prev > 0 {
+		raw, err := r.Store.LoadVersion(prev)
+		if err == nil && len(raw) > 0 {
+			if err := r.Applier.ApplyDesired(raw, r.Root); err != nil {
+				return err
+			}
+			if err := r.Store.PromoteActive(prev); err != nil {
+				return err
 			}
 		}
 	}
-	_ = cmd
-	return r.Store.ClearTransaction()
+	opID := ""
+	if tx != nil {
+		opID = tx.OperationID
+	}
+	return r.Store.SaveTransaction(&Transaction{Phase: "rolled_back", Version: prev, OperationID: opID})
 }
 
 // CurrentPhase maps local transaction.json to controller heartbeat phase.
@@ -129,7 +141,7 @@ func (r *TransactionRunner) CurrentPhase() (domain.AgentTransactionPhase, int64,
 		return domain.AgentTxActivating, tx.Version, domain.OperationID(tx.OperationID)
 	case "committed":
 		return domain.AgentTxCommitted, tx.Version, domain.OperationID(tx.OperationID)
-	case "rolling_back":
+	case "rolling_back", "rolled_back":
 		return domain.AgentTxRollingBack, tx.Version, domain.OperationID(tx.OperationID)
 	default:
 		return domain.AgentTxNone, tx.Version, domain.OperationID(tx.OperationID)

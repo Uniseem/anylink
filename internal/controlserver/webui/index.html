@@ -17,12 +17,14 @@
   <section>
     <button onclick="refreshAll()">刷新拓扑</button>
     <button onclick="load('/api/v1/status')">状态</button>
-    <button onclick="load('/api/v1/operations')">操作中心</button>
+    <button onclick="loadOperations()">操作中心</button>
   </section>
   <div class="layout">
     <div>
       <h2>物理拓扑</h2>
       <canvas id="topo" width="520" height="360"></canvas>
+      <h2>操作进度</h2>
+      <table id="ops" border="1" cellpadding="6" style="border-collapse:collapse;width:100%"></table>
     </div>
     <div>
       <h2>API 输出</h2>
@@ -38,6 +40,22 @@
     }
     async function load(path) {
       document.getElementById('out').textContent = JSON.stringify(await api(path), null, 2);
+    }
+    async function loadOperations() {
+      const data = await api('/api/v1/operations');
+      const ops = data.operations || [];
+      document.getElementById('out').textContent = JSON.stringify(data, null, 2);
+      const tbl = document.getElementById('ops');
+      tbl.innerHTML = '<tr><th>ID</th><th>类型</th><th>状态</th></tr>';
+      for (const op of ops.slice(0, 10)) {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${op.ID || op.id}</td><td>${op.Type || op.type}</td><td>${op.State || op.state}</td>`;
+        tr.onclick = async () => {
+          const detail = await api('/api/v1/operations/' + (op.ID || op.id));
+          document.getElementById('out').textContent = JSON.stringify(detail, null, 2);
+        };
+        tbl.appendChild(tr);
+      }
     }
     async function refreshAll() {
       const n = await api('/api/v1/nodes');

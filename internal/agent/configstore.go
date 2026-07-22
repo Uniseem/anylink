@@ -72,9 +72,10 @@ func (s *ConfigStore) SaveDesired(version int64, configJSON []byte) error {
 
 // Transaction tracks an in-progress config apply for crash recovery (§16.2).
 type Transaction struct {
-	Phase       string `json:"phase"`
-	Version     int64  `json:"version"`
-	OperationID string `json:"operation_id,omitempty"`
+	Phase           string `json:"phase"`
+	Version         int64  `json:"version"`
+	PreviousVersion int64  `json:"previous_version,omitempty"`
+	OperationID     string `json:"operation_id,omitempty"`
 }
 
 func (s *ConfigStore) SaveTransaction(tx *Transaction) error {
