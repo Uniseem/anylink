@@ -16,6 +16,7 @@ cmd/
 internal/
   buildinfo/          版本与构建信息
   apperror/           文档 §21 错误码
+  domain/             T01 领域模型、状态机、树验证
 migrations/           SQL 迁移（T02 起使用）
 release/              发布 manifest（T15）
 spec/                 基线文档与契约测试
@@ -31,4 +32,4 @@ make migrate   # 占位；T02 接入真实 migration runner
 
 ## 里程碑
 
-当前：**T00** 仓库与工具链。后续按基线文档 §25（T01–T15）推进。
+当前：**T01** 领域模型（`internal/domain`）。下一步：**T02** 数据库。
