@@ -1,9 +1,2 @@
--- WireMesh schema placeholder (T02 will flesh out §19 tables).
--- T00: migration runner expects this file to exist.
-
-CREATE TABLE IF NOT EXISTS schema_migrations (
-    version INTEGER PRIMARY KEY,
-    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
-INSERT INTO schema_migrations(version) VALUES (1);
+-- WireMesh schema v1 — kept in sync with internal/storage/sqlite/migrations/001_init.sql
+-- Applied by: go test / wiremesh-control (via internal/storage/sqlite).
