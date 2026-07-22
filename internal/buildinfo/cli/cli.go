@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 
+	"github.com/FengYuchen1314/anylink/internal/agent"
 	"github.com/FengYuchen1314/anylink/internal/apperror"
 	"github.com/FengYuchen1314/anylink/internal/bootstrap"
 	"github.com/FengYuchen1314/anylink/internal/buildinfo"
@@ -26,6 +27,8 @@ func Run(binary string, args []string, stdout, stderr io.Writer) int {
 		return controlcli.RunControl(args, stdout, stderr)
 	case "wiremesh-bootstrap":
 		return bootstrap.RunBootstrap(args, stdout, stderr)
+	case "wiremesh-agent":
+		return agent.RunCLI(args, stdout, stderr)
 	default:
 		_, _ = fmt.Fprintln(stderr, apperror.NotImplemented)
 		return 1

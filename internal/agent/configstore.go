@@ -1,0 +1,117 @@
+package agent
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// ConfigStore manages desired config versions on disk (§16.1).
+type ConfigStore struct {
+	Root string
+}
+
+func NewConfigStore(root string) *ConfigStore {
+	if root == "" {
+		root = DefaultDataDir
+	}
+	return &ConfigStore{Root: root}
+}
+
+func (s *ConfigStore) EnsureLayout() error {
+	for _, d := range []string{
+		"config/versions", "config", "state", "cache/assets", "logs",
+	} {
+		if err := os.MkdirAll(filepath.Join(s.Root, d), 0o700); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ActiveVersion reads config/active.ref.
+func (s *ConfigStore) ActiveVersion() (int64, error) {
+	b, err := os.ReadFile(filepath.Join(s.Root, "config", "active.ref"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	return strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
+}
+
+// SaveDesired stores a desired config version atomically and updates active.ref when newer.
+func (s *ConfigStore) SaveDesired(version int64, configJSON []byte) error {
+	if err := s.EnsureLayout(); err != nil {
+		return err
+	}
+	name := filepath.Join(s.Root, "config", "versions", fmt.Sprintf("%d.json", version))
+	if err := writeAtomic(name, configJSON, 0o600); err != nil {
+		return err
+	}
+	cur, _ := s.ActiveVersion()
+	if version >= cur {
+		return writeAtomic(filepath.Join(s.Root, "config", "active.ref"), []byte(strconv.FormatInt(version, 10)), 0o600)
+	}
+	return nil
+}
+
+// Transaction tracks an in-progress config apply for crash recovery (§16.2).
+type Transaction struct {
+	Phase   string `json:"phase"`
+	Version int64  `json:"version"`
+}
+
+func (s *ConfigStore) LoadTransaction() (*Transaction, error) {
+	b, err := os.ReadFile(filepath.Join(s.Root, "config", "transaction.json"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var tx Transaction
+	if err := json.Unmarshal(b, &tx); err != nil {
+		return nil, err
+	}
+	return &tx, nil
+}
+
+func (s *ConfigStore) ClearTransaction() error {
+	p := filepath.Join(s.Root, "config", "transaction.json")
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// RecoverIncomplete clears dangling transactions until T11 applies configs.
+func (s *ConfigStore) RecoverIncomplete() error {
+	tx, err := s.LoadTransaction()
+	if err != nil {
+		return err
+	}
+	if tx == nil {
+		return nil
+	}
+	return s.ClearTransaction()
+}
+
+func writeAtomic(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, mode); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return nil
+}

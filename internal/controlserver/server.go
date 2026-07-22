@@ -62,6 +62,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /bootstrap/{arch}", s.handleBootstrap)
 	mux.HandleFunc("POST /api/v1/join-tokens", s.handleCreateJoinToken)
 	mux.HandleFunc("POST /api/v1/agent/register", s.handleAgentRegister)
+	mux.HandleFunc("POST /api/v1/agent/heartbeat", s.handleAgentHeartbeat)
 	return mux
 }
 
@@ -216,13 +217,23 @@ func sha256Hex(b []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// ServerTLSConfig returns HTTPS settings with optional agent client cert verification.
+func (s *Server) ServerTLSConfig() *tls.Config {
+	pool, _ := ClientCAPool(s.cfg.CACertPEM)
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{s.cfg.LeafCert},
+		ClientAuth:   tls.VerifyClientCertIfGiven,
+		ClientCAs:    pool,
+	}
+}
+
 // ListenAndServe starts TLS HTTPS until ctx cancelled.
 func (s *Server) ListenAndServe(ctx context.Context, addr string) error {
 	if addr == "" {
 		addr = s.cfg.ListenAddr
 	}
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{s.cfg.LeafCert}}
-	ln, err := tls.Listen("tcp", addr, tlsCfg)
+	ln, err := tls.Listen("tcp", addr, s.ServerTLSConfig())
 	if err != nil {
 		return err
 	}

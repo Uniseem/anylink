@@ -78,7 +78,7 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := persistState(root, bundle, wgPriv, wgPubHex, agentKey, csrPEM, resp); err != nil {
+	if err := persistState(root, bundle, wgPriv, wgPubHex, agentKey, csrPEM, endpoint, resp); err != nil {
 		return nil, err
 	}
 	return &InstallResult{
@@ -88,11 +88,12 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 }
 
 type registerResponse struct {
-	NodeID       string `json:"node_id"`
-	TransportIP  string `json:"transport_ip"`
-	NodeCertPEM  string `json:"node_cert_pem"`
-	NetworkCAPEM string `json:"network_ca_pem"`
-	State        string `json:"state"`
+	NodeID              string   `json:"node_id"`
+	TransportIP         string   `json:"transport_ip"`
+	NodeCertPEM         string   `json:"node_cert_pem"`
+	NetworkCAPEM        string   `json:"network_ca_pem"`
+	ControllerEndpoints []string `json:"controller_endpoints"`
+	State               string   `json:"state"`
 }
 
 func pickEndpoint(urls []string) string {
@@ -205,34 +206,56 @@ func postRegister(baseURL string, b *join.Bundle, name, wgPub, csrPEM string) (*
 	return &out, nil
 }
 
-func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *ecdsa.PrivateKey, csrPEM string, resp *registerResponse) error {
-	for _, d := range []string{"identity", "cache", "logs"} {
+func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *ecdsa.PrivateKey, csrPEM, controllerURL string, resp *registerResponse) error {
+	for _, d := range []string{"keys", "config/versions", "config", "state", "cache/assets", "logs"} {
 		if err := os.MkdirAll(filepath.Join(root, d), 0o700); err != nil {
 			return err
 		}
+	}
+	endpoints := resp.ControllerEndpoints
+	if len(endpoints) == 0 {
+		endpoints = []string{controllerURL}
 	}
 	agentKeyDER, err := x509.MarshalECPrivateKey(agentKey)
 	if err != nil {
 		return err
 	}
-	files := map[string][]byte{
-		filepath.Join(root, "identity", "node.json"): mustJSON(map[string]any{
-			"node_id": resp.NodeID, "network_id": b.NetworkID,
-			"transport_ip": resp.TransportIP, "state": resp.State,
-		}),
-		filepath.Join(root, "identity", "wg.key"):           []byte(wgPriv),
-		filepath.Join(root, "identity", "wg.pub"):           []byte(wgPub),
-		filepath.Join(root, "identity", "node.crt.pem"):     []byte(resp.NodeCertPEM),
-		filepath.Join(root, "identity", "network.ca.pem"):   []byte(resp.NetworkCAPEM),
-		filepath.Join(root, "identity", "agent.key.pem"):    pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: agentKeyDER}),
-		filepath.Join(root, "identity", "register.csr.pem"): []byte(csrPEM),
+	identity := map[string]any{
+		"node_id": resp.NodeID, "network_id": b.NetworkID,
+		"transport_ip": resp.TransportIP, "state": resp.State,
+		"controller_endpoints": endpoints,
 	}
+	files := map[string][]byte{
+		filepath.Join(root, "identity.json"):          mustJSON(identity),
+		filepath.Join(root, "keys", "wg.key"):         []byte(wgPriv),
+		filepath.Join(root, "keys", "wg.pub"):         []byte(wgPub),
+		filepath.Join(root, "keys", "agent.crt"):      []byte(resp.NodeCertPEM),
+		filepath.Join(root, "keys", "network.ca.pem"): []byte(resp.NetworkCAPEM),
+		filepath.Join(root, "keys", "agent.key"):      pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: agentKeyDER}),
+		filepath.Join(root, "config", "active.ref"):   []byte("0"),
+	}
+	// Legacy paths for T03 tests.
+	files[filepath.Join(root, "identity", "node.json")] = mustJSON(identity)
+	files[filepath.Join(root, "identity", "wg.key")] = []byte(wgPriv)
+	files[filepath.Join(root, "identity", "node.crt.pem")] = []byte(resp.NodeCertPEM)
+	files[filepath.Join(root, "identity", "network.ca.pem")] = []byte(resp.NetworkCAPEM)
+	files[filepath.Join(root, "identity", "agent.key.pem")] = files[filepath.Join(root, "keys", "agent.key")]
 	for p, data := range files {
-		if err := os.WriteFile(p, data, 0o600); err != nil {
+		if err := writeFile0600(p, data); err != nil {
 			return err
 		}
 	}
+	if err := InstallSystemd(root, filepath.Join(root, "bin", "wiremesh-agent")); err != nil {
+		return err
+	}
 	return nil
+}
+
+func writeFile0600(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
 }
 
 func mustJSON(v any) []byte {

@@ -22,6 +22,9 @@ import (
 )
 
 func TestJoinFlowInitTokenRegister(t *testing.T) {
+	os.Setenv("WIREMESH_SKIP_SYSTEMD", "1")
+	t.Cleanup(func() { os.Unsetenv("WIREMESH_SKIP_SYSTEMD") })
+
 	root := t.TempDir()
 	pass := "test-admin-pass"
 	if err := control.Init(control.InitConfig{
@@ -50,8 +53,15 @@ func TestJoinFlowInitTokenRegister(t *testing.T) {
 	defer func() { _ = db.Close() }()
 	st := repository.New(db)
 
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{leaf}}
-	ln, err := tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
+	srv := controlserver.New(controlserver.Config{
+		DataDir: root,
+		Identity: controlserver.Identity{
+			NetworkID: id.NetworkID, ListenHost: id.ListenHost, ListenPort: id.ListenPort,
+		},
+		Admin: admin, Store: st,
+		CACertPEM: caPEM, CAKeyPEM: caKeyPEM, LeafCert: leaf,
+	})
+	ln, err := tls.Listen("tcp", "127.0.0.1:0", srv.ServerTLSConfig())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,14 +71,6 @@ func TestJoinFlowInitTokenRegister(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	srv := controlserver.New(controlserver.Config{
-		DataDir: root,
-		Identity: controlserver.Identity{
-			NetworkID: id.NetworkID, ListenHost: id.ListenHost, ListenPort: id.ListenPort,
-		},
-		Admin: admin, Store: st,
-		CACertPEM: caPEM, CAKeyPEM: caKeyPEM, LeafCert: leaf,
-	})
 	go func() {
 		_ = srv.ServeListener(ctx, ln)
 	}()
@@ -153,12 +155,6 @@ func TestJoinTokenUnauthorized(t *testing.T) {
 	db, _ := sqlite.Open(filepath.Join(root, "control.db"))
 	defer func() { _ = db.Close() }()
 	st := repository.New(db)
-	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{leaf}}
-	ln, _ := tls.Listen("tcp", "127.0.0.1:0", tlsCfg)
-	defer func() { _ = ln.Close() }()
-	port := ln.Addr().(*net.TCPAddr).Port
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	srv := controlserver.New(controlserver.Config{
 		DataDir: root,
 		Identity: controlserver.Identity{
@@ -167,6 +163,11 @@ func TestJoinTokenUnauthorized(t *testing.T) {
 		Admin: admin, Store: st,
 		CACertPEM: caPEM, CAKeyPEM: caKeyPEM, LeafCert: leaf,
 	})
+	ln, _ := tls.Listen("tcp", "127.0.0.1:0", srv.ServerTLSConfig())
+	defer func() { _ = ln.Close() }()
+	port := ln.Addr().(*net.TCPAddr).Port
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	go func() { _ = srv.ServeListener(ctx, ln) }()
 	client := &http.Client{
 		Transport: &http.Transport{

@@ -117,6 +117,10 @@ func Init(cfg InitConfig) error {
 		if err := write0700(p, []byte("wiremesh-bootstrap-placeholder\n")); err != nil {
 			return err
 		}
+		ap := filepath.Join(root, "assets", "wiremesh-agent-"+arch)
+		if err := write0700(ap, []byte("wiremesh-agent-placeholder\n")); err != nil {
+			return err
+		}
 	}
 	db, err := sqlite.Open(filepath.Join(root, "control.db"))
 	if err != nil {
