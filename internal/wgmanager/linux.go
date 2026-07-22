@@ -29,10 +29,15 @@ func (b *LinuxBackend) Apply(cfg DeviceConfig) error {
 	}
 	peers := make([]wgtypes.PeerConfig, 0, len(cfg.Peers))
 	for _, p := range cfg.Peers {
+		var keep *time.Duration
+		if p.PersistentKeepalive > 0 {
+			d := p.PersistentKeepalive
+			keep = &d
+		}
 		peers = append(peers, wgtypes.PeerConfig{
 			PublicKey:                   p.PublicKey,
 			Endpoint:                    p.Endpoint,
-			PersistentKeepaliveInterval: p.PersistentKeepalive,
+			PersistentKeepaliveInterval: keep,
 			AllowedIPs:                  p.AllowedIPs,
 			ReplaceAllowedIPs:           p.ReplaceAllowedIPs,
 		})
