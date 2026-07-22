@@ -123,12 +123,13 @@ func findCycleUndirected(adj [][]int) []int {
 			if w == p {
 				continue
 			}
-			if color[w] == 0 {
+			switch color[w] {
+			case 0:
 				parent[w] = v
 				if dfs(w, v) {
 					return true
 				}
-			} else if color[w] == 1 {
+			case 1:
 				cycle = []int{w}
 				for cur := v; cur != w && cur >= 0; cur = parent[cur] {
 					cycle = append(cycle, cur)

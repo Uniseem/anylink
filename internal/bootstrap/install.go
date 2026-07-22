@@ -223,8 +223,8 @@ func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *e
 		filepath.Join(root, "identity", "wg.key"):           []byte(wgPriv),
 		filepath.Join(root, "identity", "wg.pub"):           []byte(wgPub),
 		filepath.Join(root, "identity", "node.crt.pem"):     []byte(resp.NodeCertPEM),
-		filepath.Join(root, "identity", "network.ca.pem"): []byte(resp.NetworkCAPEM),
-		filepath.Join(root, "identity", "agent.key.pem"): pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: agentKeyDER}),
+		filepath.Join(root, "identity", "network.ca.pem"):   []byte(resp.NetworkCAPEM),
+		filepath.Join(root, "identity", "agent.key.pem"):    pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: agentKeyDER}),
 		filepath.Join(root, "identity", "register.csr.pem"): []byte(csrPEM),
 	}
 	for p, data := range files {

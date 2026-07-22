@@ -29,7 +29,7 @@ func ValidateEndpoint(e Endpoint) error {
 	if host == "" {
 		return codedError{Code: apperror.InvalidEndpoint, Msg: "endpoint host required"}
 	}
-	if e.Port == 0 || e.Port > 65535 {
+	if e.Port == 0 {
 		return codedError{Code: apperror.InvalidPort, Msg: "endpoint port out of range"}
 	}
 	// Accept literal IP or DNS-like host; reject whitespace/slashes.

@@ -17,15 +17,15 @@ const DefaultTokenTTL = 15 * time.Minute
 
 // Bundle is the one-shot install payload (§7.2).
 type Bundle struct {
-	Version                   int      `json:"version"`
-	NetworkID                 string   `json:"network_id"`
-	JoinToken                 string   `json:"join_token"`
-	ExpiresAt                 string   `json:"expires_at"`
-	ControllerEndpoints       []string `json:"controller_endpoints"`
-	ControllerCAFingerprint   string   `json:"controller_ca_fingerprint"`
-	ControllerCommandPubkey   string   `json:"controller_command_pubkey"`
-	BootstrapSHA256           string   `json:"bootstrap_sha256"`
-	Nonce                     string   `json:"nonce"`
+	Version                 int      `json:"version"`
+	NetworkID               string   `json:"network_id"`
+	JoinToken               string   `json:"join_token"`
+	ExpiresAt               string   `json:"expires_at"`
+	ControllerEndpoints     []string `json:"controller_endpoints"`
+	ControllerCAFingerprint string   `json:"controller_ca_fingerprint"`
+	ControllerCommandPubkey string   `json:"controller_command_pubkey"`
+	BootstrapSHA256         string   `json:"bootstrap_sha256"`
+	Nonce                   string   `json:"nonce"`
 }
 
 // IssueResult is returned once when creating a token; raw token must not be logged.
@@ -69,12 +69,12 @@ func IssueToken(networkID string, endpoints []string, caFP, cmdPubB64, bootstrap
 	b64 := base64.RawURLEncoding.EncodeToString(bundleJSON)
 	cmd := fmt.Sprintf("echo %s | sudo wiremesh-bootstrap node-install --data-dir /var/lib/wiremesh", b64)
 	return &IssueResult{
-		TokenID: uuid.NewString(),
-		TokenHash: hex.EncodeToString(sum[:]),
-		RawToken: rawToken,
-		Nonce: hex.EncodeToString(nonce),
-		ExpiresAt: exp,
-		Bundle: b,
+		TokenID:        uuid.NewString(),
+		TokenHash:      hex.EncodeToString(sum[:]),
+		RawToken:       rawToken,
+		Nonce:          hex.EncodeToString(nonce),
+		ExpiresAt:      exp,
+		Bundle:         b,
 		InstallCommand: cmd,
 	}, nil
 }
