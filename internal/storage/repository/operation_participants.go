@@ -58,7 +58,7 @@ func (s *Store) GetOpenParticipantForNode(ctx context.Context, nodeID domain.Nod
 		o.type, o.state, o.request_json, o.result_json, o.created_at, o.updated_at
 		FROM operation_participants p
 		JOIN operations o ON o.id=p.operation_id
-		WHERE p.node_id=? AND p.phase NOT IN ('committed','failed')
+		WHERE p.node_id=? AND p.phase NOT IN ('failed')
 		AND o.state NOT IN ('succeeded','rolled_back','failed')
 		ORDER BY o.created_at DESC LIMIT 1`, nodeID)
 	var p domain.OperationParticipant

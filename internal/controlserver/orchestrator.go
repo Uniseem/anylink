@@ -71,6 +71,10 @@ func (o *Orchestrator) HeartbeatCommand(ctx context.Context, nodeID domain.NodeI
 		}
 		return o.commandForOperation(ctx, nodeID, applied, txPhase, txVersion, op, part)
 	}
+	// Operation already terminal, but agent still awaits COMMIT to clear local tx.
+	if opID != "" && (txPhase == domain.AgentTxCommitted || txPhase == domain.AgentTxRollingBack) {
+		return &domain.ConfigCommand{OperationID: opID, Action: domain.ConfigCmdCommit}, nil
+	}
 	node, err := o.Store.GetNode(ctx, nodeID)
 	if err != nil {
 		return nil, err
@@ -136,14 +140,19 @@ func (o *Orchestrator) commandForOperation(ctx context.Context, nodeID domain.No
 		default:
 			cmd.Action = domain.ConfigCmdActivate
 		}
+	case domain.PhaseCommitted:
+		// Keep issuing COMMIT until the agent clears its local transaction.
+		if txPhase == domain.AgentTxCommitted || txPhase == domain.AgentTxRollingBack {
+			cmd.Action = domain.ConfigCmdCommit
+		} else {
+			cmd.Action = domain.ConfigCmdNone
+		}
 	case domain.PhaseRolledBack:
 		cmd.Action = domain.ConfigCmdCommit
 	default:
 		cmd.Action = domain.ConfigCmdNone
 	}
-	if cmd.Action != domain.ConfigCmdNone {
-		o.tryFinishOperation(ctx, op.ID)
-	}
+	o.tryFinishOperation(ctx, op.ID)
 	return cmd, nil
 }
 
@@ -293,9 +302,17 @@ func (o *Orchestrator) HandleAgentPhase(ctx context.Context, nodeID domain.NodeI
 		}
 		return nil
 	case domain.AgentTxCommitted:
-		return o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhaseCommitted, "")
+		if err := o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhaseCommitted, ""); err != nil {
+			return err
+		}
+		o.tryFinishOperation(ctx, opID)
+		return nil
 	case domain.AgentTxRollingBack:
-		return o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhaseRolledBack, "")
+		if err := o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhaseRolledBack, ""); err != nil {
+			return err
+		}
+		o.tryFinishRollback(ctx, opID)
+		return nil
 	default:
 		_ = version
 		return nil

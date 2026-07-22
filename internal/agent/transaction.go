@@ -89,8 +89,9 @@ func (r *TransactionRunner) activate(cmd *domain.ConfigCommand) error {
 	if err := r.Store.PromoteActive(tx.Version); err != nil {
 		return err
 	}
+	// Stay in "activated" until controller sends COMMIT; do not pretend the tx is closed.
 	return r.Store.SaveTransaction(&Transaction{
-		Phase: "committed", Version: tx.Version, PreviousVersion: prev, OperationID: tx.OperationID,
+		Phase: "activated", Version: tx.Version, PreviousVersion: prev, OperationID: tx.OperationID,
 	})
 }
 
@@ -110,15 +111,25 @@ func (r *TransactionRunner) rollback(cmd *domain.ConfigCommand) error {
 	} else if cmd != nil && cmd.ConfigVersion > 0 {
 		prev = cmd.ConfigVersion
 	}
+	var raw []byte
 	if prev > 0 {
-		raw, err := r.Store.LoadVersion(prev)
-		if err == nil && len(raw) > 0 {
-			if err := r.Applier.ApplyDesired(raw, r.Root); err != nil {
-				return err
-			}
-			if err := r.Store.PromoteActive(prev); err != nil {
-				return err
-			}
+		raw, _ = r.Store.LoadVersion(prev)
+	}
+	if len(raw) == 0 && cmd != nil && len(cmd.DesiredConfig) > 0 {
+		raw = []byte(cmd.DesiredConfig)
+		if prev == 0 {
+			prev = cmd.ConfigVersion
+		}
+	}
+	if len(raw) == 0 {
+		return fmt.Errorf("agent: rollback missing previous config version %d", prev)
+	}
+	if err := r.Applier.ApplyDesired(raw, r.Root); err != nil {
+		return err
+	}
+	if prev > 0 {
+		if err := r.Store.PromoteActive(prev); err != nil {
+			return err
 		}
 	}
 	opID := ""
@@ -141,7 +152,8 @@ func (r *TransactionRunner) CurrentPhase() (domain.AgentTransactionPhase, int64,
 		return domain.AgentTxPrepared, tx.Version, domain.OperationID(tx.OperationID)
 	case "activating":
 		return domain.AgentTxActivating, tx.Version, domain.OperationID(tx.OperationID)
-	case "committed":
+	case "activated", "committed":
+		// "activated" means promote succeeded; report committed so controller can COMMIT.
 		return domain.AgentTxCommitted, tx.Version, domain.OperationID(tx.OperationID)
 	case "rolling_back", "rolled_back":
 		return domain.AgentTxRollingBack, tx.Version, domain.OperationID(tx.OperationID)
@@ -170,7 +182,9 @@ func (r *TransactionRunner) Recover() error {
 		if err := r.Store.PromoteActive(tx.Version); err != nil {
 			return err
 		}
-		return r.Store.SaveTransaction(&Transaction{Phase: "committed", Version: tx.Version, OperationID: tx.OperationID})
+		return r.Store.SaveTransaction(&Transaction{
+			Phase: "activated", Version: tx.Version, PreviousVersion: tx.PreviousVersion, OperationID: tx.OperationID,
+		})
 	default:
 		return nil
 	}
