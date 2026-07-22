@@ -355,9 +355,7 @@ func (o *Orchestrator) HandleAgentPhase(ctx context.Context, nodeID domain.NodeI
 		if err := o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhasePrepared, ""); err != nil {
 			return err
 		}
-		if op != nil {
-			lc.OnParticipantPrepared(ctx, op, nodeID)
-		}
+		lc.OnParticipantPrepared(ctx, op, nodeID)
 		return nil
 	case domain.AgentTxCommitted:
 		if err := o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhaseCommitted, ""); err != nil {
