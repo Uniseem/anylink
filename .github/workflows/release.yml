@@ -46,13 +46,10 @@ jobs:
 
           ## Controller install
           \`\`\`bash
-          curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/${{ github.ref_name }}/install-control.sh | sudo WIREMESH_ADMIN_PASSWORD='change-me' bash
+          curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/${{ github.ref_name }}/install-control.sh | sudo bash
           \`\`\`
 
-          ## With a local UI reverse proxy upstream
-          \`\`\`bash
-          curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/${{ github.ref_name }}/install-control.sh | sudo WIREMESH_ADMIN_PASSWORD='change-me' WIREMESH_PROXY_LISTEN='127.0.0.1:8080' bash
-          \`\`\`" \
+          The interactive wizard confirms the real public HTTPS URL, securely reads the administrator password, optionally enables a loopback HTTP UI upstream, and shows a final summary before installation." \
             --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}

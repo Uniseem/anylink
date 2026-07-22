@@ -69,13 +69,25 @@ func TestLifecycleScriptsContainCompleteSafetyChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"SHA256SUMS", "systemctl enable --now", "WIREMESH_PROXY_LISTEN", "health_check"} {
+	for _, want := range []string{
+		"SHA256SUMS", "systemctl enable --now", "WIREMESH_PROXY_LISTEN", "health_check",
+		"WireMesh interactive controller setup", "prompt_public_url", "prompt_admin_password",
+		"documentation/example public addresses are not allowed", "at least 12 characters",
+		"Continue with installation?",
+	} {
 		if !strings.Contains(string(install), want) {
 			t.Fatalf("installer missing %q", want)
 		}
 	}
 	if strings.Contains(string(install), "wiremesh-bootstrap-placeholder") {
 		t.Fatal("installer still permits placeholder node assets")
+	}
+	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(readme), "install-control.sh | sudo bash") {
+		t.Fatal("README must lead with the one-command interactive installer")
 	}
 	uninstall, err := os.ReadFile(filepath.Join(root, "release", "uninstall.sh"))
 	if err != nil {

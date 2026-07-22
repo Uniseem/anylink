@@ -20,6 +20,12 @@ jobs:
           go-version: "1.25"
           cache: true
 
+      - name: installer validation tests
+        run: |
+          bash -n release/install-control.sh
+          bash -n release/uninstall.sh
+          bash release/install-control_test.sh
+
       - name: golangci-lint
         uses: golangci/golangci-lint-action@v9
         with:

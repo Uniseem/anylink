@@ -19,7 +19,7 @@ func TestInitSeparatesPublicURLFromListenPortAndAddsIPSAN(t *testing.T) {
 	root := t.TempDir()
 	assets := controlTestAssets(t, "v1")
 	if err := Init(InitConfig{
-		DataDir: root, ListenPort: 8443, PublicURL: "https://203.0.113.10:9443",
+		DataDir: root, ListenPort: 8443, PublicURL: "https://10.20.30.10:9443",
 		AdminPassword: "secret", AssetDir: assets,
 	}); err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestInitSeparatesPublicURLFromListenPortAndAddsIPSAN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id.ListenPort != 8443 || id.ListenHost != "203.0.113.10" || id.PublicURL != "https://203.0.113.10:9443" {
+	if id.ListenPort != 8443 || id.ListenHost != "10.20.30.10" || id.PublicURL != "https://10.20.30.10:9443" {
 		t.Fatalf("identity=%+v", id)
 	}
 	raw, err := os.ReadFile(filepath.Join(root, "identity", "control.crt.pem"))
@@ -40,7 +40,7 @@ func TestInitSeparatesPublicURLFromListenPortAndAddsIPSAN(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cert.VerifyHostname("203.0.113.10"); err != nil {
+	if err := cert.VerifyHostname("10.20.30.10"); err != nil {
 		t.Fatalf("IP SAN not valid: %v", err)
 	}
 	db, err := sqlite.Open(filepath.Join(root, "control.db"))
@@ -49,7 +49,7 @@ func TestInitSeparatesPublicURLFromListenPortAndAddsIPSAN(t *testing.T) {
 	}
 	defer func() { _ = db.Close() }()
 	eps, err := repository.New(db).ListControllerEndpoints(context.Background())
-	if err != nil || len(eps) != 1 || eps[0].BaseURL() != "https://203.0.113.10:9443" {
+	if err != nil || len(eps) != 1 || eps[0].BaseURL() != "https://10.20.30.10:9443" {
 		t.Fatalf("endpoints=%+v err=%v", eps, err)
 	}
 }
@@ -57,7 +57,7 @@ func TestInitSeparatesPublicURLFromListenPortAndAddsIPSAN(t *testing.T) {
 func TestInstallIsIdempotentAndRefreshesAssets(t *testing.T) {
 	root := t.TempDir()
 	cfg := InitConfig{
-		DataDir: root, ListenPort: 8443, PublicURL: "https://control.example.test:8443",
+		DataDir: root, ListenPort: 8443, PublicURL: "https://control.mesh.internal:8443",
 		AdminPassword: "secret", AssetDir: controlTestAssets(t, "v1"), RequireAssets: true,
 		ServiceBinary: "/usr/local/bin/wiremesh-control", ServiceUser: "wiremesh-control",
 		ListenAddr: ":8443", ProxyListen: "127.0.0.1:8080",
@@ -74,6 +74,10 @@ func TestInstallIsIdempotentAndRefreshesAssets(t *testing.T) {
 	after, _ := LoadIdentity(root)
 	if before.NetworkID != after.NetworkID {
 		t.Fatalf("network identity changed: %s -> %s", before.NetworkID, after.NetworkID)
+	}
+	admin, err := LoadAdminHash(root)
+	if err != nil || !admin.Verify("secret") {
+		t.Fatalf("empty upgrade password changed admin credentials: err=%v", err)
 	}
 	asset, _ := os.ReadFile(filepath.Join(root, "assets", "wiremesh-agent-linux-amd64"))
 	if !strings.Contains(string(asset), "v2") {
@@ -150,20 +154,73 @@ func TestInstallRepairsLegacyWildcardPublicURL(t *testing.T) {
 	}
 	_ = db.Close()
 	if err := Install(InitConfig{
-		DataDir: root, ListenPort: 8443, PublicURL: "https://203.0.113.30:9443",
+		DataDir: root, ListenPort: 8443, PublicURL: "https://10.20.30.30:9443",
 		AssetDir: assets, RequireAssets: true,
 	}); err != nil {
 		t.Fatal(err)
 	}
 	id, _ = LoadIdentity(root)
-	if id.ListenHost != "203.0.113.30" || id.PublicURL != "https://203.0.113.30:9443" {
+	if id.ListenHost != "10.20.30.30" || id.PublicURL != "https://10.20.30.30:9443" {
 		t.Fatalf("identity=%+v", id)
 	}
 	certPEM, _ := os.ReadFile(filepath.Join(root, "identity", "control.crt.pem"))
 	block, _ := pem.Decode(certPEM)
 	cert, _ := x509.ParseCertificate(block.Bytes)
-	if err := cert.VerifyHostname("203.0.113.30"); err != nil {
+	if err := cert.VerifyHostname("10.20.30.30"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestInstallRepairsDocumentationPublicURLAndRotatesAdminPassword(t *testing.T) {
+	root := t.TempDir()
+	assets := controlTestAssets(t, "repair")
+	if err := Init(InitConfig{DataDir: root, ListenHost: "localhost", ListenPort: 8443, AdminPassword: "old-password"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := LoadIdentity(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id.ListenHost = "203.0.113.10"
+	id.PublicURL = "https://203.0.113.10:8443"
+	raw, err := json.MarshalIndent(id, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "identity", "identity.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlite.Open(filepath.Join(root, "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repository.New(db).UpdatePrimaryControllerEndpointAddress(context.Background(), "https", "203.0.113.10", 8443); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	if err := Install(InitConfig{
+		DataDir: root, ListenPort: 8443, PublicURL: "https://10.20.30.40:8443",
+		AdminPassword: "new-secure-password", AssetDir: assets, RequireAssets: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, err = LoadIdentity(root)
+	if err != nil || id.PublicURL != "https://10.20.30.40:8443" {
+		t.Fatalf("identity=%+v err=%v", id, err)
+	}
+	admin, err := LoadAdminHash(root)
+	if err != nil || !admin.Verify("new-secure-password") || admin.Verify("old-password") {
+		t.Fatalf("admin password was not rotated: err=%v", err)
+	}
+}
+
+func TestInitRejectsDocumentationPublicURL(t *testing.T) {
+	err := Init(InitConfig{
+		DataDir: t.TempDir(), ListenPort: 8443, PublicURL: "https://203.0.113.10:8443",
+		AdminPassword: "secure-password",
+	})
+	if err == nil || !strings.Contains(err.Error(), "real Agent-reachable") {
+		t.Fatalf("err=%v", err)
 	}
 }
 

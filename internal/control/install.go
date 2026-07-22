@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/FengYuchen1314/anylink/internal/security/password"
 	"github.com/FengYuchen1314/anylink/internal/security/pki"
 	"github.com/FengYuchen1314/anylink/internal/security/sign"
 	"github.com/FengYuchen1314/anylink/internal/storage/repository"
@@ -38,6 +39,7 @@ func Install(cfg InitConfig) error {
 		return fmt.Errorf("control: invalid system service user %q", cfg.ServiceUser)
 	}
 	id, loadErr := LoadIdentity(root)
+	existing := loadErr == nil
 	switch {
 	case loadErr == nil:
 		if err := reconcileLegacyPublicURL(root, id, cfg); err != nil {
@@ -112,7 +114,13 @@ WantedBy=multi-user.target
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, controlSystemdUnit), []byte(unit), 0o644)
+	if err := os.WriteFile(filepath.Join(dir, controlSystemdUnit), []byte(unit), 0o644); err != nil {
+		return err
+	}
+	if existing && cfg.AdminPassword != "" {
+		return replaceAdminPassword(root, cfg.AdminPassword)
+	}
+	return nil
 }
 
 func reconcileLegacyPublicURL(root string, id *IdentityJSON, cfg InitConfig) error {
@@ -130,7 +138,9 @@ func reconcileLegacyPublicURL(root string, id *IdentityJSON, cfg InitConfig) err
 		return nil
 	}
 	oldIP := net.ParseIP(strings.Trim(id.ListenHost, "[]"))
-	if !strings.EqualFold(id.ListenHost, "localhost") && (oldIP == nil || !oldIP.IsUnspecified()) {
+	oldURLIsReplaceable := strings.EqualFold(id.ListenHost, "localhost") ||
+		(oldIP != nil && oldIP.IsUnspecified()) || isDocumentationOrLocalPublicHost(id.ListenHost)
+	if !oldURLIsReplaceable {
 		return fmt.Errorf("control: refusing to replace active public URL %s during install; add and promote it through the controller endpoint API", id.PublicURL)
 	}
 	db, err := sqlite.Open(filepath.Join(root, "control.db"))
@@ -155,6 +165,21 @@ func reconcileLegacyPublicURL(root string, id *IdentityJSON, cfg InitConfig) err
 		oldRaw, _ := json.MarshalIndent(&old, "", "  ")
 		_ = write0600(idPath, oldRaw)
 		return err
+	}
+	return nil
+}
+
+func replaceAdminPassword(root, plaintext string) error {
+	adminHash, err := password.HashPassword(plaintext)
+	if err != nil {
+		return fmt.Errorf("control: hash replacement admin password: %w", err)
+	}
+	raw, err := adminHash.MarshalFile()
+	if err != nil {
+		return fmt.Errorf("control: marshal replacement admin password: %w", err)
+	}
+	if err := write0600(filepath.Join(root, "identity", "admin.json"), raw); err != nil {
+		return fmt.Errorf("control: replace admin password: %w", err)
 	}
 	return nil
 }

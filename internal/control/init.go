@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -270,6 +271,7 @@ func resolvePublicURL(cfg InitConfig) (canonical, host string, publicPort int, e
 		return "", "", 0, fmt.Errorf("control: listen port must be between 1 and 65535")
 	}
 	raw := strings.TrimSpace(cfg.PublicURL)
+	explicitPublicURL := raw != ""
 	if raw == "" {
 		host = strings.TrimSpace(strings.Trim(cfg.ListenHost, "[]"))
 		if host == "" {
@@ -303,8 +305,43 @@ func resolvePublicURL(cfg InitConfig) (canonical, host string, publicPort int, e
 	if err := domain.ValidateEndpoint(domain.Endpoint{Host: host, Port: uint16(publicPort)}); err != nil {
 		return "", "", 0, fmt.Errorf("control: invalid public URL host: %w", err)
 	}
+	if explicitPublicURL && isDocumentationOrLocalPublicHost(host) {
+		return "", "", 0, fmt.Errorf("control: public URL must use the real Agent-reachable IP or DNS name, not %q", host)
+	}
 	canonical = domain.ControllerEndpoint{Scheme: "https", Host: host, Port: uint16(publicPort)}.BaseURL()
 	return canonical, host, publicPort, nil
+}
+
+var documentationPublicPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("192.0.2.0/24"),
+	netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"),
+	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+func isDocumentationOrLocalPublicHost(host string) bool {
+	trimmed := strings.Trim(strings.TrimSpace(host), "[]")
+	if addr, parseErr := netip.ParseAddr(trimmed); parseErr == nil {
+		if addr.IsUnspecified() || addr.IsLoopback() {
+			return true
+		}
+		for _, prefix := range documentationPublicPrefixes {
+			if prefix.Contains(addr) {
+				return true
+			}
+		}
+		return false
+	}
+	lower := strings.ToLower(strings.TrimSuffix(trimmed, "."))
+	if lower == "localhost" || strings.HasSuffix(lower, ".localhost") {
+		return true
+	}
+	for _, reserved := range []string{"example.com", "example.net", "example.org"} {
+		if lower == reserved || strings.HasSuffix(lower, "."+reserved) {
+			return true
+		}
+	}
+	return strings.HasSuffix(lower, ".example") || strings.HasSuffix(lower, ".invalid") || strings.HasSuffix(lower, ".test")
 }
 
 // LoadAdminHash reads Argon2id admin hash.
