@@ -141,7 +141,11 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 	blob, _ := os.ReadFile(filepath.Join(s.cfg.DataDir, "assets", "wiremesh-bootstrap-"+arch))
 	bootstrapSHA := sha256Hex(blob)
 	caFP := pki.FingerprintSHA256(s.cfg.CACertPEM)
-	pub, _ := sign.LoadPublic(filepath.Join(s.cfg.DataDir, "identity", "command_sign.pub"))
+	pub, err := sign.LoadPublic(filepath.Join(s.cfg.DataDir, "identity", "command_sign.pub"))
+	if err != nil {
+		http.Error(w, "command signing public key unavailable", http.StatusInternalServerError)
+		return
+	}
 	res, err := join.IssueToken(s.cfg.Identity.NetworkID, urls, caFP, sign.PublicBase64URL(pub), bootstrapSHA, join.DefaultTokenTTL)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

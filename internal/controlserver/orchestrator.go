@@ -38,10 +38,10 @@ func (o *Orchestrator) StartConfigOperation(ctx context.Context, opType domain.O
 
 	opID := domain.OperationID("op-" + uuid.NewString())
 	now := time.Now().UTC()
-	if err := o.Store.PublishPreparedConfigs(ctx, configs); err != nil {
-		return "", err
-	}
 	return opID, o.Store.WithTx(ctx, func(tx *sql.Tx) error {
+		if err := o.Store.PublishPreparedConfigsTx(ctx, tx, configs); err != nil {
+			return err
+		}
 		if err := o.Store.InsertOperation(ctx, tx, domain.Operation{
 			ID: opID, Type: opType, State: domain.OpPreparing,
 			RequestJSON: reqJSON, CreatedAt: now, UpdatedAt: now,

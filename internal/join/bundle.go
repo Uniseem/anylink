@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -41,6 +42,9 @@ type IssueResult struct {
 
 // IssueToken creates a new one-time join token metadata.
 func IssueToken(networkID string, endpoints []string, caFP, cmdPubB64, bootstrapSHA256 string, ttl time.Duration) (*IssueResult, error) {
+	if strings.TrimSpace(cmdPubB64) == "" {
+		return nil, fmt.Errorf("join: controller command pubkey required")
+	}
 	if ttl <= 0 {
 		ttl = DefaultTokenTTL
 	}

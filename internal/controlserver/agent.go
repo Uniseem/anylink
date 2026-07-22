@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -26,9 +27,14 @@ func (s *Server) nodeFromRequest(r *http.Request) (domain.NodeID, *x509.Certific
 }
 
 func (s *Server) orchestrator() (*Orchestrator, error) {
-	priv, err := sign.LoadPrivate(filepath.Join(s.cfg.DataDir, "identity", "command_sign.key"))
+	keyPath := filepath.Join(s.cfg.DataDir, "identity", "command_sign.key")
+	priv, err := sign.LoadPrivate(keyPath)
 	if err != nil {
-		return &Orchestrator{Store: s.cfg.Store}, nil
+		if os.IsNotExist(err) {
+			// Fresh/partial installs may not have a signing key yet.
+			return &Orchestrator{Store: s.cfg.Store}, nil
+		}
+		return nil, err
 	}
 	return &Orchestrator{Store: s.cfg.Store, SignKey: priv}, nil
 }

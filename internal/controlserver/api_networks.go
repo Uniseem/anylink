@@ -318,6 +318,21 @@ func (s *Server) handleAddLeafLogicalNetwork(w http.ResponseWriter, r *http.Requ
 		writeAPIError(w, errBadRequest(apperror.NodeAlreadyMember, "invalid leaf join"))
 		return
 	}
+	link, err := s.cfg.Store.GetPhysicalLink(ctx, linkID)
+	if err != nil {
+		writeAPIError(w, errNotFound("physical link not found"))
+		return
+	}
+	if !link.State.IsUsableForLogicalNetwork() {
+		writeAPIError(w, errBadRequest(apperror.LinkNotReady, "physical link not ready"))
+		return
+	}
+	connects := (link.InitiatorNodeID == parent && link.ListenerNodeID == leaf) ||
+		(link.InitiatorNodeID == leaf && link.ListenerNodeID == parent)
+	if !connects {
+		writeAPIError(w, errBadRequest(apperror.LinkNotReady, "physical link must connect parent and leaf"))
+		return
+	}
 	used, err := s.cfg.Store.UsedOverlayHosts(ctx, net.CIDR)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
