@@ -3,8 +3,10 @@ package controlserver
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,8 +40,14 @@ func (s *Server) handleGetLogicalNetwork(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, errNotFound("network not found"))
 		return
 	}
-	members, _ := s.cfg.Store.ListLiveMembers(r.Context(), id)
-	edges, _ := s.cfg.Store.ListLiveEdges(r.Context(), id)
+	members, err := s.cfg.Store.ListLiveMembers(r.Context(), id)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLiveMembers:", err)
+	}
+	edges, err := s.cfg.Store.ListLiveEdges(r.Context(), id)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLiveEdges:", err)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"network": net, "members": members, "edges": edges})
 }
 

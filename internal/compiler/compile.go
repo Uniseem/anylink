@@ -382,7 +382,8 @@ func ParseCIDRHost(cidr string, skip map[string]struct{}) (string, error) {
 	ip := make(net.IP, len(v4))
 	copy(ip, v4)
 	mask := ipNet.Mask
-	for {
+	maxIter := 1 << (32 - bitsOnes(ipNet.Mask))
+	for n := 0; n < maxIter; n++ {
 		for i := len(ip) - 1; i >= 0; i-- {
 			ip[i]++
 			if ip[i] != 0 {
@@ -406,6 +407,18 @@ func ParseCIDRHost(cidr string, skip map[string]struct{}) (string, error) {
 		}
 		return host + "/32", nil
 	}
+	return "", fmt.Errorf("compiler: address pool exhausted")
+}
+
+func bitsOnes(mask net.IPMask) int {
+	n := 0
+	for _, b := range mask {
+		for b != 0 {
+			n += int(b & 1)
+			b >>= 1
+		}
+	}
+	return n
 }
 
 func isBroadcast(ip net.IP, mask net.IPMask) bool {

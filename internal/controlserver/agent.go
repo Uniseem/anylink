@@ -3,6 +3,7 @@ package controlserver
 import (
 	"crypto/x509"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -88,7 +89,9 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.TransactionPhase != domain.AgentTxNone {
-		_ = orch.HandleAgentPhase(ctx, nodeID, req.TransactionPhase, req.TransactionVersion, req.OperationID)
+		if err := orch.HandleAgentPhase(ctx, nodeID, req.TransactionPhase, req.TransactionVersion, req.OperationID); err != nil {
+			fmt.Fprintln(os.Stderr, "controlserver: HandleAgentPhase:", err)
+		}
 	}
 	lc := &LinkLifecycle{Store: s.cfg.Store}
 	for _, hs := range req.LinkHandshakes {

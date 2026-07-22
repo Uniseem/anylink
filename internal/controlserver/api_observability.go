@@ -1,7 +1,9 @@
 package controlserver
 
 import (
+	"fmt"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
@@ -13,9 +15,18 @@ func (s *Server) handleAlerts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	nodes, _ := s.cfg.Store.ListLiveNodes(ctx)
-	links, _ := s.cfg.Store.ListLivePhysicalLinks(ctx)
-	ops, _ := s.cfg.Store.ListOperations(ctx, 20)
+	nodes, err := s.cfg.Store.ListLiveNodes(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLiveNodes:", err)
+	}
+	links, err := s.cfg.Store.ListLivePhysicalLinks(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLivePhysicalLinks:", err)
+	}
+	ops, err := s.cfg.Store.ListOperations(ctx, 20)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListOperations:", err)
+	}
 	var alerts []map[string]any
 	for _, n := range nodes {
 		if n.State == domain.NodeOffline {

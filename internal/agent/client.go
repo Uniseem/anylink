@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/buildinfo"
@@ -38,6 +39,7 @@ type HeartbeatResponse struct {
 type Client struct {
 	HTTP      *http.Client
 	Endpoints []string
+	mu        sync.Mutex
 	baseIndex int
 }
 
@@ -71,11 +73,16 @@ func (c *Client) Heartbeat(req HeartbeatRequest) (*HeartbeatResponse, error) {
 	if req.TransactionPhase == "" {
 		req.TransactionPhase = domain.AgentTxNone
 	}
-	body, _ := json.Marshal(req)
+	body, err := json.Marshal(req)
+	if err != nil {
+		return nil, fmt.Errorf("agent: heartbeat marshal: %w", err)
+	}
 	var lastErr error
 	n := len(c.Endpoints)
 	for i := 0; i < n; i++ {
+		c.mu.Lock()
 		idx := (c.baseIndex + i) % n
+		c.mu.Unlock()
 		base := strings.TrimRight(c.Endpoints[idx], "/")
 		httpReq, err := http.NewRequest(http.MethodPost, base+"/api/v1/agent/heartbeat", bytes.NewReader(body))
 		if err != nil {
@@ -93,7 +100,9 @@ func (c *Client) Heartbeat(req HeartbeatRequest) (*HeartbeatResponse, error) {
 			lastErr = fmt.Errorf("agent: heartbeat http %d: %s", resp.StatusCode, string(raw))
 			continue
 		}
+		c.mu.Lock()
 		c.baseIndex = idx
+		c.mu.Unlock()
 		var out HeartbeatResponse
 		if err := json.Unmarshal(raw, &out); err != nil {
 			return nil, err

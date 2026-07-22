@@ -261,7 +261,9 @@ func (s *Server) checkAdmin(r *http.Request) bool {
 func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: writeJSON encode:", err)
+	}
 }
 
 func sha256Hex(b []byte) string {

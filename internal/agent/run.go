@@ -58,7 +58,10 @@ func Run(cfg RunConfig) error {
 		ctx = context.Background()
 	}
 	tick := func() error {
-		applied, _ := store.ActiveVersion()
+		applied, err := store.ActiveVersion()
+		if err != nil {
+			_, _ = fmt.Fprintln(os.Stderr, "agent: ActiveVersion:", err)
+		}
 		phase, txVer, opID := runner.CurrentPhase()
 		resp, err := client.Heartbeat(HeartbeatRequest{
 			AppliedConfigVersion: applied,

@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -216,6 +218,7 @@ func (o *Orchestrator) participantPhaseMap(ctx context.Context, opID domain.Oper
 	out := map[domain.NodeID]domain.ParticipantPhase{}
 	parts, err := o.Store.ListOperationParticipants(ctx, opID)
 	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: participantPhaseMap:", err)
 		return out
 	}
 	for _, p := range parts {

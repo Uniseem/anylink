@@ -1,7 +1,9 @@
 package controlserver
 
 import (
+	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
@@ -13,10 +15,22 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	nodes, _ := s.cfg.Store.ListLiveNodes(ctx)
-	links, _ := s.cfg.Store.ListLivePhysicalLinks(ctx)
-	nets, _ := s.cfg.Store.ListLogicalNetworks(ctx)
-	ops, _ := s.cfg.Store.ListOperations(ctx, 10)
+	nodes, err := s.cfg.Store.ListLiveNodes(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLiveNodes:", err)
+	}
+	links, err := s.cfg.Store.ListLivePhysicalLinks(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLivePhysicalLinks:", err)
+	}
+	nets, err := s.cfg.Store.ListLogicalNetworks(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLogicalNetworks:", err)
+	}
+	ops, err := s.cfg.Store.ListOperations(ctx, 10)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListOperations:", err)
+	}
 	nodeSummaries := make([]map[string]any, 0, len(nodes))
 	for _, n := range nodes {
 		nodeSummaries = append(nodeSummaries, map[string]any{
@@ -51,7 +65,10 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	nodes, _ := s.cfg.Store.ListLiveNodes(ctx)
+	nodes, err := s.cfg.Store.ListLiveNodes(ctx)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "controlserver: ListLiveNodes:", err)
+	}
 	var online, linked int
 	for _, n := range nodes {
 		if n.State == domain.NodeOnlineLinked || n.State == domain.NodeOnlineUnlinked {
