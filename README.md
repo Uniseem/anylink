@@ -19,13 +19,20 @@
 - 逻辑网络基于树形拓扑验证，控制器编译全网路由表后下发
 - 配置变更为两阶段事务（PREPARE → ACTIVATE → COMMIT），支持回滚
 
-## 一键安装
+## 快速开始
 
-### Controller
+### 1. 安装 Controller
 
 ```bash
+# 设置管理员密码并安装
 curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/install-control.sh | \
-  sudo WIREMESH_ADMIN_PASSWORD='your-password' bash
+  sudo WIREMESH_ADMIN_PASSWORD='your-secure-password' bash
+
+# 可选：自定义端口和监听地址
+curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/install-control.sh | \
+  sudo WIREMESH_ADMIN_PASSWORD='your-secure-password' \
+  WIREMESH_LISTEN_HOST='0.0.0.0' \
+  WIREMESH_LISTEN_PORT='8443' bash
 ```
 
 环境变量：
@@ -35,34 +42,71 @@ curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/relea
 | `WIREMESH_DATA_DIR` | `/var/lib/wiremesh-control` | 数据目录 |
 | `WIREMESH_LISTEN_HOST` | `hostname -f` | 监听地址 |
 | `WIREMESH_LISTEN_PORT` | `8443` | HTTPS 端口 |
-| `WIREMESH_ADMIN_PASSWORD` | *必填* | 管理员密码 |
+| `WIREMESH_ADMIN_PASSWORD` | _必填_ | 管理员密码 |
 | `WIREMESH_VERSION` | `latest` | 版本号 |
 
-### Node Agent
-
-在 Controller 上创建 join token：
+安装后自动启用 systemd，检查运行状态：
 
 ```bash
-curl -H "Authorization: Bearer your-password" \
-  -X POST https://controller:8443/api/v1/join-tokens
+systemctl status wiremesh-control
+curl -k https://localhost:8443/healthz
 ```
 
-在目标节点上执行返回的 `install_command`（bootstrap 二进制会下载 agent 并注册节点）。
+### 2. 创建 Join Token（添加节点）
+
+```bash
+# 获取 join token
+TOKEN=$(curl -sk -H "Authorization: Bearer your-secure-password" \
+  -X POST https://localhost:8443/api/v1/join-tokens | tee /dev/stderr | \
+  python3 -c "import sys,json; print(json.load(sys.stdin)['install_command'])")
+
+echo "$TOKEN"
+```
+
+如果控制器在其他机器上，把 `localhost` 换成控制器 IP。
+
+### 3. 在节点上执行加入
+
+在目标节点上运行上一步输出的 `install_command`（一行 curl | bash 命令），bootstrap 会自动下载 agent 二进制并注册节点。
+
+### 4. 查看节点
+
+```bash
+curl -sk -H "Authorization: Bearer your-secure-password" \
+  https://localhost:8443/api/v1/nodes
+```
 
 ## 卸载
 
 ```bash
-# 卸载控制器
-sudo bash release/uninstall.sh controller
+# 卸载控制器（保留数据目录）
+sudo curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/uninstall.sh | sudo bash -s controller
 
-# 卸载节点 agent
-sudo bash release/uninstall.sh agent
+# 卸载节点 agent（保留数据目录）
+sudo curl -fsSL https://raw.githubusercontent.com/FengYuchen1314/anylink/master/release/uninstall.sh | sudo bash -s agent
 
-# 全部卸载
-sudo bash release/uninstall.sh all
+# 彻底清理数据目录
+sudo rm -rf /var/lib/wiremesh-control
+sudo rm -rf /var/lib/wiremesh
 ```
 
-数据目录默认保留，手动删除：`rm -rf /var/lib/wiremesh-control` 或 `/var/lib/wiremesh`
+## 常见问题
+
+### sudo: unable to resolve host
+
+VPS 的 `/etc/hosts` 缺少主机名映射，不影响运行但会显示警告。消除方法：
+
+```bash
+echo "127.0.0.1 $(hostname)" | sudo tee -a /etc/hosts
+```
+
+### systemctl 未找到
+
+如果系统没有 systemd（如 Docker 容器、WSL），`install-control.sh` 会跳过 systemd 服务安装。手动启动控制器：
+
+```bash
+sudo wiremesh-control run --data-dir /var/lib/wiremesh-control
+```
 
 ## 开发
 
