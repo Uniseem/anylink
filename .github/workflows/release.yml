@@ -16,7 +16,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: "1.24"
           cache: true
 
       - name: Build linux binaries
@@ -36,11 +36,10 @@ jobs:
           files: dist/*
           generate_release_notes: true
           body: |
-            WireMesh v1.0.3 includes post-v1.0.2 correctness fixes for config transactions,
-            rollback, join-token races, signing, and arch-aware bootstrap.
+            WireMesh ${{ github.ref_name }} — centralized WireGuard multi-node orchestration.
 
             ## Controller install
             ```bash
-            curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/v1.0.3/install-control.sh | \
+            curl -fsSL https://github.com/FengYuchen1314/anylink/releases/download/${{ github.ref_name }}/install-control.sh | \
               sudo WIREMESH_ADMIN_PASSWORD='change-me' bash
             ```
