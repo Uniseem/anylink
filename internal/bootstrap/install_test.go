@@ -54,6 +54,16 @@ func TestPinnedTLSStillVerifiesLeafSignatureAndHostname(t *testing.T) {
 	if err := cfg.VerifyConnection(invalid); err == nil {
 		t.Fatal("accepted a forged leaf merely because the pinned CA was appended")
 	}
+	other, err := pki.GenerateNetworkCA("net-other", "control.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherCA := parse(other.CACertPEM)
+	otherSum := sha256.Sum256(otherCA.Raw)
+	err = tlsConfigPin("sha256:" + hex.EncodeToString(otherSum[:])).VerifyConnection(valid)
+	if err == nil || !strings.Contains(err.Error(), "native HTTPS/mTLS port") {
+		t.Fatalf("fingerprint mismatch guidance missing: %v", err)
+	}
 }
 
 func TestInstallSystemdPointsAtDownloadedAgent(t *testing.T) {

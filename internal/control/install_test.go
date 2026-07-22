@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
 	"github.com/FengYuchen1314/anylink/internal/storage/repository"
@@ -211,6 +212,67 @@ func TestInstallRepairsDocumentationPublicURLAndRotatesAdminPassword(t *testing.
 	admin, err := LoadAdminHash(root)
 	if err != nil || !admin.Verify("new-secure-password") || admin.Verify("old-password") {
 		t.Fatalf("admin password was not rotated: err=%v", err)
+	}
+}
+
+func TestInstallRepairsRealPublicURLBeforeFirstNodeEnrollment(t *testing.T) {
+	root := t.TempDir()
+	assets := controlTestAssets(t, "repair-port")
+	if err := Init(InitConfig{
+		DataDir: root, ListenPort: 8443, PublicURL: "https://control.mesh.internal:443",
+		AdminPassword: "secure-password", AssetDir: assets,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := Install(InitConfig{
+		DataDir: root, ListenPort: 8443, PublicURL: "https://control.mesh.internal:8443",
+		AssetDir: assets, RequireAssets: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := LoadIdentity(root)
+	if err != nil || id.PublicURL != "https://control.mesh.internal:8443" {
+		t.Fatalf("identity=%+v err=%v", id, err)
+	}
+	db, err := sqlite.Open(filepath.Join(root, "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	eps, err := repository.New(db).ListControllerEndpoints(context.Background())
+	if err != nil || len(eps) != 1 || eps[0].BaseURL() != "https://control.mesh.internal:8443" {
+		t.Fatalf("endpoints=%+v err=%v", eps, err)
+	}
+}
+
+func TestInstallRefusesDirectPublicURLReplacementWithEnrolledNode(t *testing.T) {
+	root := t.TempDir()
+	assets := controlTestAssets(t, "keep-active")
+	if err := Init(InitConfig{
+		DataDir: root, ListenPort: 8443, PublicURL: "https://control.mesh.internal:443",
+		AdminPassword: "secure-password", AssetDir: assets,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sqlite.Open(filepath.Join(root, "control.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := repository.New(db)
+	if err := store.InsertNode(context.Background(), nil, domain.Node{
+		ID: "node-1", Name: "node-1", TransportIP: "100.127.0.1/32",
+		WGPublicKey: "test-public-key", WGListenPort: 51820,
+		State: domain.NodeOnlineUnlinked, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	err = Install(InitConfig{
+		DataDir: root, ListenPort: 8443, PublicURL: "https://control.mesh.internal:8443",
+		AssetDir: assets, RequireAssets: true,
+	})
+	if err == nil || !strings.Contains(err.Error(), "while 1 node(s) are enrolled") {
+		t.Fatalf("err=%v", err)
 	}
 }
 

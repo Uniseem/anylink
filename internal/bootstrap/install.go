@@ -284,7 +284,7 @@ func tlsConfigPin(fingerprint string) *tls.Config {
 				}
 			}
 			if pinnedCA == nil || !pinnedCA.IsCA {
-				return fmt.Errorf("bootstrap: ca fingerprint mismatch")
+				return fmt.Errorf("bootstrap: CA fingerprint mismatch; the Agent endpoint must connect directly to the WireMesh native HTTPS/mTLS port, not a TLS-terminating UI reverse proxy or CDN")
 			}
 			roots := x509.NewCertPool()
 			roots.AddCert(pinnedCA)

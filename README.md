@@ -23,7 +23,7 @@ curl -fsSL https://github.com/FengYuchen1314/anylink/releases/latest/download/in
 3. 询问是否启用仅供 nginx/Caddy/Lucky 使用的 loopback HTTP UI 上游；
 4. 显示最终配置，确认后才下载、校验、安装并启动服务。
 
-公网 URL 必须使用服务器真实 IP 或 DNS 名称。安装器会拒绝 `control.example.com`、`203.0.113.10` 等文档示例地址，也会拒绝常见占位密码。已经是 root 用户时可以去掉 `sudo`。
+公网 URL 必须使用服务器真实 IP 或 DNS 名称，并且必须直连 WireMesh 原生 HTTPS/mTLS 监听端口。它不能是 nginx、Caddy、Lucky 或 CDN 终止 TLS 后的 UI 地址；否则节点会报告 `CA fingerprint mismatch`。安装器会拒绝 `control.example.com`、`203.0.113.10` 等文档示例地址，也会拒绝常见占位密码。已经是 root 用户时可以去掉 `sudo`。
 
 无人值守安装必须显式传入真实地址，并从 Secret 文件或密钥系统读取密码：
 
@@ -66,6 +66,11 @@ curl --cacert /var/lib/wiremesh-control/identity/ca.crt.pem \
 如果希望由 nginx、Caddy 或 Lucky 使用公网证书提供 UI，在安装向导询问 HTTP UI 上游时选择 `yes`；默认监听 `127.0.0.1:8080`。无人值守安装可设置 `WIREMESH_PROXY_LISTEN=127.0.0.1:8080`。
 
 反向代理把 UI 请求转发到 `http://127.0.0.1:8080`。该端口不会提供 Agent、Bootstrap 或发布资产接口；Agent 始终通过 `WIREMESH_PUBLIC_URL` 连接原生 HTTPS/mTLS 端口。不要使用旧的 `WIREMESH_DISABLE_TLS`：它会破坏 Agent mTLS，现已明确拒绝。
+
+典型部署应明确分开两个入口：
+
+- Web UI：`https://control.example.net`（公网 `443`，由 nginx/Caddy/Lucky 终止 TLS，再代理至 `127.0.0.1:8080`）；
+- Agent：`https://control.example.net:8443`（公网 TCP `8443` 直接转发到 WireMesh `:8443`，不得终止或替换 TLS）。
 
 ## 添加节点
 

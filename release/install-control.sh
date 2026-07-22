@@ -134,7 +134,7 @@ prompt_yes_no() {
 prompt_public_url() {
   local suggested="$1" answer
   while true; do
-    printf '\nPublic HTTPS URL used by Agents' >/dev/tty
+    printf '\nNative HTTPS/mTLS URL used by Agents' >/dev/tty
     if [[ -n "${suggested}" ]]; then
       printf ' [%s]' "${suggested}" >/dev/tty
     fi
@@ -212,7 +212,7 @@ detect_public_host() {
 confirm_interactive_install() {
   local effective_public_url="${PUBLIC_URL:-${SAVED_PUBLIC_URL:-retained from existing identity}}"
   printf '\nInstallation summary\n' >/dev/tty
-  printf '  Public HTTPS / Agent endpoint: %s\n' "${effective_public_url}" >/dev/tty
+  printf '  Native mTLS / Agent endpoint:  %s\n' "${effective_public_url}" >/dev/tty
   printf '  Local HTTPS listen address:     %s\n' "${LISTEN_ADDR}" >/dev/tty
   if [[ -n "${PROXY_LISTEN}" ]]; then
     printf '  Local HTTP UI upstream:         http://%s\n' "${PROXY_LISTEN}" >/dev/tty
@@ -427,6 +427,7 @@ if [[ "${INITIALIZED}" != true ]]; then
       WIZARD_ACTIVE=true
       printf '\nWireMesh interactive controller setup\n' >/dev/tty
       printf 'The public URL must be the real DNS name or IP reachable by every Agent.\n' >/dev/tty
+      printf 'It must route directly to WireMesh native HTTPS/mTLS; do not use a UI reverse proxy, CDN, or TLS-terminating port.\n' >/dev/tty
       prompt_public_url "${suggested_url}"
     elif [[ "${PUBLIC_HOST_EXPLICIT}" == true && -n "${suggested_url}" ]]; then
       PUBLIC_URL="${suggested_url}"
@@ -470,6 +471,10 @@ else
       exit 1
     fi
     PUBLIC_URL="${NORMALIZED_PUBLIC_URL}"
+    if [[ -n "${SAVED_PUBLIC_URL}" && "${PUBLIC_URL}" != "${SAVED_PUBLIC_URL}" ]]; then
+      echo "Repairing native Agent endpoint: ${SAVED_PUBLIC_URL} -> ${PUBLIC_URL}"
+      echo "The new endpoint must route TCP directly to WireMesh native HTTPS/mTLS, without TLS termination."
+    fi
   elif [[ -n "${SAVED_PUBLIC_URL}" ]] && ! validate_public_url "${SAVED_PUBLIC_URL}"; then
     if [[ "${HAS_TTY}" != true ]]; then
       echo "Existing controller has an unsafe public URL (${SAVED_PUBLIC_URL}); rerun interactively or set WIREMESH_PUBLIC_URL to the real endpoint." >&2

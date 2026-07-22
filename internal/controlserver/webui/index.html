@@ -923,8 +923,8 @@
         const publicHTTP = proxy && !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
         element.className = 'connection-banner ' + (publicHTTP ? 'warn' : 'ok');
         element.textContent = proxy
-          ? `UI 当前通过 HTTP 打开（${browserURL}）。公网部署必须由 HTTPS 反向代理保护；Agent 仍使用 ${health.public_url || '原生 mTLS HTTPS 端口'}。`
-          : `UI HTTPS 已连接：${browserURL}；Agent 端点：${health.public_url || browserURL}`;
+          ? `UI 当前通过 HTTP 打开（${browserURL}）。公网部署必须由 HTTPS 反向代理保护；Agent 原生 mTLS 端点（不得终止 TLS）：${health.public_url || '尚未配置'}。`
+          : `UI HTTPS 已连接：${browserURL}；Agent 原生 mTLS 端点（不得使用 UI 反代）：${health.public_url || browserURL}`;
       } catch (error) {
         element.className = 'connection-banner warn';
         element.textContent = '控制器连接失败：' + (error.message || error);

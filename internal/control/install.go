@@ -140,14 +140,21 @@ func reconcileLegacyPublicURL(root string, id *IdentityJSON, cfg InitConfig) err
 	oldIP := net.ParseIP(strings.Trim(id.ListenHost, "[]"))
 	oldURLIsReplaceable := strings.EqualFold(id.ListenHost, "localhost") ||
 		(oldIP != nil && oldIP.IsUnspecified()) || isDocumentationOrLocalPublicHost(id.ListenHost)
-	if !oldURLIsReplaceable {
-		return fmt.Errorf("control: refusing to replace active public URL %s during install; add and promote it through the controller endpoint API", id.PublicURL)
-	}
 	db, err := sqlite.Open(filepath.Join(root, "control.db"))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = db.Close() }()
+	store := repository.New(db)
+	if !oldURLIsReplaceable {
+		nodes, listErr := store.ListLiveNodes(context.Background())
+		if listErr != nil {
+			return listErr
+		}
+		if len(nodes) != 0 {
+			return fmt.Errorf("control: refusing to replace active public URL %s while %d node(s) are enrolled; add and promote it through the controller endpoint API", id.PublicURL, len(nodes))
+		}
+	}
 	old := *id
 	id.ListenHost = host
 	id.PublicURL = canonical
@@ -160,7 +167,7 @@ func reconcileLegacyPublicURL(root string, id *IdentityJSON, cfg InitConfig) err
 		*id = old
 		return err
 	}
-	if err := repository.New(db).UpdatePrimaryControllerEndpointAddress(context.Background(), "https", host, uint16(port)); err != nil {
+	if err := store.UpdatePrimaryControllerEndpointAddress(context.Background(), "https", host, uint16(port)); err != nil {
 		*id = old
 		oldRaw, _ := json.MarshalIndent(&old, "", "  ")
 		_ = write0600(idPath, oldRaw)
