@@ -47,6 +47,7 @@ func (r *TransactionRunner) applyImmediate(cmd *domain.ConfigCommand, pub ed2551
 	if err := r.Applier.ApplyDesired(raw, r.Root); err != nil {
 		return err
 	}
+	_ = PersistControllerEndpointsFromConfig(r.Root, raw)
 	return r.Store.PromoteActive(cmd.ConfigVersion)
 }
 
@@ -67,6 +68,7 @@ func (r *TransactionRunner) prepare(cmd *domain.ConfigCommand, pub ed25519.Publi
 		_ = r.Store.ClearTransaction()
 		return err
 	}
+	_ = PersistControllerEndpointsFromConfig(r.Root, raw)
 	return r.Store.SaveTransaction(&Transaction{
 		Phase: "prepared", Version: cmd.ConfigVersion, OperationID: string(cmd.OperationID),
 	})

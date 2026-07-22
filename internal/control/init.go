@@ -122,6 +122,7 @@ func Init(cfg InitConfig) error {
 			return err
 		}
 	}
+	copyBuiltAssets(root)
 	if err := writeReleaseManifest(root, cmdKey); err != nil {
 		return err
 	}

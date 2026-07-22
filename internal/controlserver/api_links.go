@@ -143,7 +143,39 @@ func (s *Server) handlePatchPhysicalLinkEndpoint(w http.ResponseWriter, r *http.
 		// endpoint update allowed per §8 but not role swap
 	}
 	ep := domain.Endpoint{Host: req.EndpointHost, Port: uint16(req.EndpointPort)}
-	if err := s.cfg.Store.UpdatePhysicalLinkEndpoint(r.Context(), nil, id, ep); err != nil {
+	if link.State != domain.LinkDraft {
+		if err := domain.ValidateEndpointUpdate(*link, ep); err != nil {
+			writeAPIError(w, errBadRequest(domain.ErrCode(err), err.Error()))
+			return
+		}
+	} else if err := domain.ValidateEndpoint(ep); err != nil {
+		writeAPIError(w, errBadRequest(domain.ErrCode(err), err.Error()))
+		return
+	}
+	ctx := r.Context()
+	if link.State == domain.LinkReadyUnused || link.State == domain.LinkInUse {
+		reqJSON, _ := json.Marshal(map[string]string{
+			"physical_link_id":  string(id),
+			"initiator_node_id": string(link.InitiatorNodeID),
+			"listener_node_id":  string(link.ListenerNodeID),
+		})
+		_ = s.cfg.Store.UpdatePhysicalLinkEndpoint(ctx, nil, id, ep)
+		_ = s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkUpdating)
+		orch, err := s.orchestrator()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeUpdateLinkEndpoint, string(reqJSON))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		link.Endpoint = ep
+		writeJSON(w, http.StatusOK, map[string]any{"link": link, "operation_id": opID})
+		return
+	}
+	if err := s.cfg.Store.UpdatePhysicalLinkEndpoint(ctx, nil, id, ep); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -157,8 +189,31 @@ func (s *Server) handleDeletePhysicalLink(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id := domain.PhysicalLinkID(r.PathValue("id"))
+	ctx := r.Context()
+	link, err := s.cfg.Store.GetPhysicalLink(ctx, id)
+	if err != nil {
+		writeAPIError(w, errNotFound("link not found"))
+		return
+	}
+	if link.State == domain.LinkInUse {
+		writeAPIError(w, errConflict(apperror.LinkInUse, "link in use by network"))
+		return
+	}
+	inUse, err := s.cfg.Store.LinkReferencedByNetwork(ctx, id)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if inUse {
+		writeAPIError(w, errConflict(apperror.LinkInUse, "link referenced by network"))
+		return
+	}
 	now := time.Now().UTC()
-	if err := s.cfg.Store.SoftDeletePhysicalLink(r.Context(), nil, id, now); err != nil {
+	if err := s.cfg.Store.ClearLinkHandshakeAcks(ctx, nil, id); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if err := s.cfg.Store.SoftDeletePhysicalLink(ctx, nil, id, now); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -181,7 +236,11 @@ func (s *Server) handlePreparePhysicalLink(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, errBadRequest(apperror.LinkNotReady, "link must be draft"))
 		return
 	}
-	reqJSON, _ := json.Marshal(map[string]string{"physical_link_id": string(id)})
+	reqJSON, _ := json.Marshal(map[string]string{
+		"physical_link_id":  string(id),
+		"initiator_node_id": string(link.InitiatorNodeID),
+		"listener_node_id":  string(link.ListenerNodeID),
+	})
 	if err := s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkPreparingListener); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -193,11 +252,11 @@ func (s *Server) handlePreparePhysicalLink(w http.ResponseWriter, r *http.Reques
 	}
 	opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeCreatePhysicalLink, string(reqJSON))
 	if err != nil {
+		_ = s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkFailed)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	_ = s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkReadyUnused)
-	writeJSON(w, http.StatusOK, map[string]any{"operation_id": opID, "state": domain.LinkReadyUnused})
+	writeJSON(w, http.StatusOK, map[string]any{"operation_id": opID, "state": domain.LinkPreparingListener})
 }
 
 func isUnique(err error) bool {

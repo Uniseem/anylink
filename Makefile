@@ -13,7 +13,7 @@ BINS = wiremesh-control wiremesh-agent wiremesh-bootstrap
 GOOS ?= linux
 GOARCH ?= amd64
 
-.PHONY: all build test lint migrate clean dist
+.PHONY: all build test lint migrate clean dist publish
 
 all: test build
 
@@ -32,9 +32,14 @@ dist: build
 	@mkdir -p dist
 	@for b in $(BINS); do cp bin/$$b dist/$$b-$(GOOS)-$(GOARCH); done
 
+publish: build
+	@mkdir -p release/dist
+	@cp bin/* release/dist/ 2>/dev/null || true
+	@echo "release artifacts in release/dist/"
+
 migrate:
-	@echo "T02: apply migrations from migrations/ (not implemented yet)"
-	@test -f migrations/001_init.sql
+	@test -f internal/storage/sqlite/migrations/001_init.sql
+	@echo "migrations apply automatically via sqlite.Open"
 
 clean:
 	rm -rf bin dist

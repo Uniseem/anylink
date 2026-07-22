@@ -4,6 +4,7 @@ package agent
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -79,6 +80,31 @@ func readFirst(root string, names ...string) ([]byte, error) {
 		}
 	}
 	return nil, fmt.Errorf("agent: missing %v under %s", names, root)
+}
+
+// SaveControllerEndpoints rewrites controller endpoint list in identity.json.
+func SaveControllerEndpoints(dataDir string, urls []string) error {
+	root := dataDir
+	if root == "" {
+		root = DefaultDataDir
+	}
+	id, err := loadIdentity(root)
+	if err != nil {
+		return err
+	}
+	id.ControllerEndpoints = urls
+	for _, name := range []string{"identity.json", filepath.Join("identity", "node.json")} {
+		path := filepath.Join(root, name)
+		if _, err := os.Stat(path); err != nil {
+			continue
+		}
+		b, err := json.MarshalIndent(id, "", "  ")
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(path, b, 0o600)
+	}
+	return fmt.Errorf("agent: identity not found under %s", root)
 }
 
 // TLSCertificate builds a client certificate for controller mTLS.

@@ -65,6 +65,7 @@ func Run(cfg RunConfig) error {
 			TransactionPhase:     phase,
 			TransactionVersion:   txVer,
 			OperationID:          opID,
+			LinkHandshakes:       CollectLinkHandshakes(root),
 		})
 		if err != nil {
 			return err
@@ -77,7 +78,12 @@ func Run(cfg RunConfig) error {
 			}
 		}
 		if cmd != nil && cmd.Action != domain.ConfigCmdNone {
-			return runner.HandleCommand(cmd)
+			if err := runner.HandleCommand(cmd); err != nil {
+				return err
+			}
+		}
+		if mat, err := LoadMaterial(root); err == nil && len(mat.Identity.ControllerEndpoints) > 0 {
+			client.ReloadEndpoints(mat.Identity.ControllerEndpoints)
 		}
 		return nil
 	}

@@ -13,6 +13,8 @@ type RequestMeta struct {
 	PhysicalLinkID   string          `json:"physical_link_id,omitempty"`
 	NodeID           string          `json:"node_id,omitempty"`
 	ParentNodeID     string          `json:"parent_node_id,omitempty"`
+	InitiatorNodeID  string          `json:"initiator_node_id,omitempty"`
+	ListenerNodeID   string          `json:"listener_node_id,omitempty"`
 	ActivationOrder  []domain.NodeID `json:"activation_order,omitempty"`
 }
 
@@ -23,6 +25,25 @@ func BuildActivationOrder(opType domain.OperationType, req RequestMeta, particip
 		set[id] = struct{}{}
 	}
 	switch opType {
+	case domain.OpTypeCreatePhysicalLink:
+		listener := domain.NodeID(req.ListenerNodeID)
+		initiator := domain.NodeID(req.InitiatorNodeID)
+		order := make([]domain.NodeID, 0, 2)
+		if _, ok := set[listener]; ok {
+			order = append(order, listener)
+		}
+		if initiator != "" && initiator != listener {
+			if _, ok := set[initiator]; ok {
+				order = append(order, initiator)
+			}
+		}
+		for _, id := range sortedParticipants(participants) {
+			if id == listener || id == initiator {
+				continue
+			}
+			order = append(order, id)
+		}
+		return order
 	case domain.OpTypeAddLeaf:
 		leaf := domain.NodeID(req.NodeID)
 		parent := domain.NodeID(req.ParentNodeID)

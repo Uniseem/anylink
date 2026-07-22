@@ -89,6 +89,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/controller-endpoints/{id}/promote", s.handlePromoteControllerEndpoint)
 	mux.HandleFunc("POST /api/v1/controller-endpoints/{id}/retire", s.handleRetireControllerEndpoint)
 	mux.HandleFunc("GET /api/v1/status", s.handleStatus)
+	mux.HandleFunc("GET /api/v1/alerts", s.handleAlerts)
 	mux.HandleFunc("GET /api/v1/metrics", s.handleMetrics)
 	mux.HandleFunc("GET /api/v1/audit-events", s.handleListAudit)
 	mux.HandleFunc("GET /api/v1/operations", s.handleListOperations)

@@ -46,6 +46,9 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		TransactionPhase     domain.AgentTransactionPhase `json:"transaction_phase"`
 		TransactionVersion   int64                        `json:"transaction_version"`
 		OperationID          domain.OperationID           `json:"operation_id"`
+		LinkHandshakes       []struct {
+			PeerNodeID string `json:"peer_node_id"`
+		} `json:"link_handshakes"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -80,6 +83,12 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.TransactionPhase != domain.AgentTxNone {
 		_ = orch.HandleAgentPhase(ctx, nodeID, req.TransactionPhase, req.TransactionVersion, req.OperationID)
+	}
+	lc := &LinkLifecycle{Store: s.cfg.Store}
+	for _, hs := range req.LinkHandshakes {
+		if hs.PeerNodeID != "" {
+			_ = lc.RecordPeerHandshake(ctx, nodeID, domain.NodeID(hs.PeerNodeID), now)
+		}
 	}
 	cmd, err := orch.HeartbeatCommand(ctx, nodeID, req.AppliedConfigVersion, req.TransactionPhase, req.TransactionVersion, req.OperationID)
 	if err != nil {

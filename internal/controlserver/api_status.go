@@ -17,12 +17,31 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	links, _ := s.cfg.Store.ListLivePhysicalLinks(ctx)
 	nets, _ := s.cfg.Store.ListLogicalNetworks(ctx)
 	ops, _ := s.cfg.Store.ListOperations(ctx, 10)
+	nodeSummaries := make([]map[string]any, 0, len(nodes))
+	for _, n := range nodes {
+		nodeSummaries = append(nodeSummaries, map[string]any{
+			"id": n.ID, "name": n.Name, "state": n.State,
+			"wg_listen_port": n.WGListenPort, "transport_ip": n.TransportIP,
+			"desired_config_version": n.DesiredConfigVersion,
+			"applied_config_version": n.AppliedConfigVersion,
+		})
+	}
+	linkSummaries := make([]map[string]any, 0, len(links))
+	for _, l := range links {
+		linkSummaries = append(linkSummaries, map[string]any{
+			"id": l.ID, "name": l.Name, "state": l.State,
+			"initiator_node_id": l.InitiatorNodeID, "listener_node_id": l.ListenerNodeID,
+			"endpoint": l.Endpoint, "last_handshake": l.LastHandshake,
+		})
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"network_id":        s.cfg.Identity.NetworkID,
 		"nodes":             len(nodes),
 		"physical_links":    len(links),
 		"logical_networks":  len(nets),
 		"recent_operations": ops,
+		"node_summaries":    nodeSummaries,
+		"link_summaries":    linkSummaries,
 	})
 }
 

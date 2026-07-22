@@ -23,6 +23,7 @@ type HeartbeatRequest struct {
 	TransactionPhase     domain.AgentTransactionPhase `json:"transaction_phase,omitempty"`
 	TransactionVersion   int64                        `json:"transaction_version,omitempty"`
 	OperationID          domain.OperationID           `json:"operation_id,omitempty"`
+	LinkHandshakes       []LinkHandshakeReport        `json:"link_handshakes,omitempty"`
 }
 
 // HeartbeatResponse is returned by the controller.
@@ -33,13 +34,14 @@ type HeartbeatResponse struct {
 	ConfigCommand        *domain.ConfigCommand `json:"config_command,omitempty"`
 }
 
-// Client talks to controller agent APIs over mTLS.
+// Client talks to controller agent APIs over mTLS with endpoint fallback (T13).
 type Client struct {
-	HTTP    *http.Client
-	BaseURL string
+	HTTP      *http.Client
+	Endpoints []string
+	baseIndex int
 }
 
-// NewClient builds an mTLS HTTP client using the first controller endpoint.
+// NewClient builds an mTLS HTTP client with ordered controller endpoints.
 func NewClient(mat *Material) (*Client, error) {
 	if len(mat.Identity.ControllerEndpoints) == 0 {
 		return nil, fmt.Errorf("agent: no controller endpoints")
@@ -48,8 +50,9 @@ func NewClient(mat *Material) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
+	eps := append([]string(nil), mat.Identity.ControllerEndpoints...)
 	return &Client{
-		BaseURL: strings.TrimRight(mat.Identity.ControllerEndpoints[0], "/"),
+		Endpoints: eps,
 		HTTP: &http.Client{
 			Timeout:   30 * time.Second,
 			Transport: &http.Transport{TLSClientConfig: cfg},
@@ -69,23 +72,44 @@ func (c *Client) Heartbeat(req HeartbeatRequest) (*HeartbeatResponse, error) {
 		req.TransactionPhase = domain.AgentTxNone
 	}
 	body, _ := json.Marshal(req)
-	httpReq, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/v1/agent/heartbeat", bytes.NewReader(body))
-	if err != nil {
-		return nil, err
+	var lastErr error
+	n := len(c.Endpoints)
+	for i := 0; i < n; i++ {
+		idx := (c.baseIndex + i) % n
+		base := strings.TrimRight(c.Endpoints[idx], "/")
+		httpReq, err := http.NewRequest(http.MethodPost, base+"/api/v1/agent/heartbeat", bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		httpReq.Header.Set("Content-Type", "application/json")
+		resp, err := c.HTTP.Do(httpReq)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			lastErr = fmt.Errorf("agent: heartbeat http %d: %s", resp.StatusCode, string(raw))
+			continue
+		}
+		c.baseIndex = idx
+		var out HeartbeatResponse
+		if err := json.Unmarshal(raw, &out); err != nil {
+			return nil, err
+		}
+		return &out, nil
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return nil, err
+	if lastErr != nil {
+		return nil, lastErr
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("agent: heartbeat http %d: %s", resp.StatusCode, string(raw))
+	return nil, fmt.Errorf("agent: no controller endpoints")
+}
+
+// ReloadEndpoints updates fallback list after desired config apply.
+func (c *Client) ReloadEndpoints(urls []string) {
+	if len(urls) == 0 {
+		return
 	}
-	var out HeartbeatResponse
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
+	c.Endpoints = append([]string(nil), urls...)
 }

@@ -1,8 +1,8 @@
 {
   "manifest_version": 1,
   "product": "wiremesh",
-  "release": "0.0.0-dev",
-  "published_at": "1970-01-01T00:00:00Z",
+  "release": "v1.0.0",
+  "published_at": "2026-07-22T00:00:00Z",
   "assets": {
     "linux-amd64": {
       "wiremesh-control": { "sha256": "", "size": 0 },
@@ -10,10 +10,9 @@
       "wiremesh-bootstrap": { "sha256": "", "size": 0 }
     },
     "linux-arm64": {
-      "wiremesh-control": { "sha256": "", "size": 0 },
       "wiremesh-agent": { "sha256": "", "size": 0 },
       "wiremesh-bootstrap": { "sha256": "", "size": 0 }
     }
   },
-  "notes": "T00 placeholder. Signed release manifest arrives in T15."
+  "notes": "WireMesh v1.0 release manifest. SHA256 populated by CI release workflow on tag push."
 }

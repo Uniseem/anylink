@@ -188,6 +188,7 @@ func (s *Server) handleActivateLogicalNetwork(w http.ResponseWriter, r *http.Req
 		return
 	}
 	_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkActive)
+	_ = (&LinkLifecycle{Store: s.cfg.Store}).MarkNetworkLinksInUse(ctx, id)
 	_ = s.cfg.Store.InsertAudit(ctx, nil, uuid.NewString(), "admin", "activate_network", "logical_network", string(id), "{}", now)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"operation_id": opID, "state": domain.NetworkActive,

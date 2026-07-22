@@ -215,6 +215,7 @@ func (o *Orchestrator) tryFinishOperation(ctx context.Context, opID domain.Opera
 	if !allCommitted {
 		return
 	}
+	op, _ := o.Store.GetOperation(ctx, opID)
 	_ = o.Store.WithTx(ctx, func(tx *sql.Tx) error {
 		for _, p := range parts {
 			node, _ := o.Store.GetNode(ctx, p.NodeID)
@@ -230,6 +231,9 @@ func (o *Orchestrator) tryFinishOperation(ctx context.Context, opID domain.Opera
 		}
 		return o.Store.UpdateOperationState(ctx, tx, opID, domain.OpSucceeded, `{}`)
 	})
+	if op != nil {
+		(&LinkLifecycle{Store: o.Store}).OnOperationSucceeded(ctx, op)
+	}
 }
 
 func (o *Orchestrator) tryFinishRollback(ctx context.Context, opID domain.OperationID) {
@@ -252,9 +256,17 @@ func (o *Orchestrator) HandleAgentPhase(ctx context.Context, nodeID domain.NodeI
 	if phase == domain.AgentTxNone || opID == "" {
 		return nil
 	}
+	lc := &LinkLifecycle{Store: o.Store}
+	op, _ := o.Store.GetOperation(ctx, opID)
 	switch phase {
 	case domain.AgentTxPrepared:
-		return o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhasePrepared, "")
+		if err := o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhasePrepared, ""); err != nil {
+			return err
+		}
+		if op != nil {
+			lc.OnParticipantPrepared(ctx, op, nodeID)
+		}
+		return nil
 	case domain.AgentTxCommitted:
 		return o.Store.UpdateParticipantPhase(ctx, nil, opID, nodeID, domain.PhaseCommitted, "")
 	case domain.AgentTxRollingBack:
@@ -289,6 +301,23 @@ func PublishAndStart(ctx context.Context, st *repository.Store, orch *Orchestrat
 	}
 	meta := operation.ParseRequestMeta(reqJSON)
 	order := operation.BuildActivationOrder(opType, meta, participants)
+	if opType == domain.OpTypeCreatePhysicalLink && meta.PhysicalLinkID != "" {
+		link, err := st.GetPhysicalLink(ctx, domain.PhysicalLinkID(meta.PhysicalLinkID))
+		if err == nil && link != nil {
+			allowed := map[domain.NodeID]struct{}{
+				link.InitiatorNodeID: {}, link.ListenerNodeID: {},
+			}
+			filtered := map[domain.NodeID]*domain.DesiredConfig{}
+			for id, cfg := range res.Configs {
+				if _, ok := allowed[id]; ok {
+					filtered[id] = cfg
+				}
+			}
+			res.Configs = filtered
+			participants = []domain.NodeID{link.ListenerNodeID, link.InitiatorNodeID}
+			order = operation.BuildActivationOrder(opType, meta, participants)
+		}
+	}
 	if err := compiler.ValidateMixedStatePrefixes(order, oldConfigs, res.Configs, linkMap, specs, nodeMap); err != nil {
 		return "", err
 	}

@@ -14,15 +14,19 @@
     label { display: block; margin: 0.25rem 0; font-size: 13px; }
     input, select { margin-left: 0.25rem; }
     .warn { color: #c0392b; font-size: 13px; }
+    .bar { background: #f8f8f8; padding: 0.5rem; margin-bottom: 0.75rem; font-size: 13px; }
   </style>
 </head>
 <body>
   <h1>WireMesh 控制台</h1>
   <label>Admin token <input id="token" size="40"/></label>
+  <div id="alerts" class="bar"></div>
   <section>
     <button onclick="refreshAll()">刷新拓扑</button>
     <button onclick="load('/api/v1/status')">状态</button>
+    <button onclick="load('/api/v1/alerts')">告警</button>
     <button onclick="loadOperations()">操作中心</button>
+    <button onclick="createJoinToken()">生成 Join Token</button>
   </section>
   <div class="layout">
     <div>
@@ -34,6 +38,14 @@
         <label>Endpoint host <input id="link-host" placeholder="203.0.113.1"/></label>
         <label>Port <input id="link-port" type="number" value="51820"/></label>
         <button onclick="createLink()">创建链路</button>
+        <label>Prepare 链路 <select id="link-prepare"></select></label>
+        <button onclick="prepareLink()">Prepare</button>
+      </fieldset>
+      <fieldset>
+        <legend>激活逻辑网络</legend>
+        <label>网络 <select id="net-activate"></select></label>
+        <button onclick="simulateNetwork()">路径模拟</button>
+        <button onclick="activateNetwork()">Activate</button>
       </fieldset>
       <fieldset>
         <legend>创建逻辑网络</legend>
@@ -97,7 +109,9 @@
         tr.innerHTML = `<td>${op.ID || op.id}</td><td>${op.Type || op.type}</td><td>${op.State || op.state}</td>`;
         tr.onclick = async () => {
           const detail = await api('/api/v1/operations/' + (op.ID || op.id));
-          document.getElementById('out').textContent = JSON.stringify(detail, null, 2);
+          const parts = (detail.participants || []).map(p =>
+            `${p.NodeID || p.node_id}: ${p.Phase || p.phase}`).join(', ');
+          document.getElementById('out').textContent = JSON.stringify(detail, null, 2) + '\n\n' + parts;
         };
         tbl.appendChild(tr);
       }
@@ -114,8 +128,11 @@
       fillSelect(document.getElementById('link-init'), nodes, 'id', x => x.name || x.id);
       fillSelect(document.getElementById('link-listen'), nodes, 'id', x => x.name || x.id);
       fillSelect(document.getElementById('net-members'), nodes, 'id', x => x.name || x.id);
-      fillSelect(document.getElementById('net-links'), links, 'id', x => (x.name || x.id) + ' (' + x.state + ')');
+      fillSelect(document.getElementById('net-links'), links, 'id', x => (x.name || x.id) + ' (' + (x.state || x.State) + ')');
+      fillSelect(document.getElementById('link-prepare'), links.filter(l => (l.state || l.State) === 'draft'), 'id', x => x.name || x.id);
+      fillSelect(document.getElementById('net-activate'), networks.filter(n => n.state === 'draft' || n.state === 'activating'), 'id', x => x.name || x.id);
       drawTopo();
+      await refreshAlerts();
       document.getElementById('out').textContent = JSON.stringify({
         nodes: nodes.length, links: links.length, networks: networks.length,
       }, null, 2);
@@ -173,12 +190,59 @@
         document.getElementById('out').textContent = JSON.stringify(e, null, 2);
       }
     }
-    function nodeNetworkColor(nodeId) {
-      for (const net of networks) {
-        if (net.state === 'deleted') continue;
-        // color hint from API list; members loaded on detail only
-      }
+    function linkColor(state) {
+      const m = {
+        draft: '#95a5a6', preparing_listener: '#3498db', preparing_initiator: '#2980b9',
+        handshaking: '#9b59b6', ready_unused: '#f5a623', in_use: '#e67e22',
+        degraded: '#e74c3c', down: '#c0392b', updating: '#1abc9c', failed: '#7f8c8d',
+      };
+      return m[state] || '#f5a623';
+    }
+    function nodeColor(n) {
+      if (n.state === 'offline') return '#95a5a6';
+      if (n.desired_config_version > n.applied_config_version) return '#e67e22';
       return '#3366cc';
+    }
+    async function createJoinToken() {
+      try {
+        const res = await api('/api/v1/join-tokens', { method: 'POST', body: '{}' });
+        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+    }
+    async function prepareLink() {
+      const id = document.getElementById('link-prepare').value;
+      if (!id) return;
+      try {
+        const res = await api('/api/v1/physical-links/' + id + '/prepare', { method: 'POST', body: '{}' });
+        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        await refreshAll();
+      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+    }
+    async function simulateNetwork() {
+      const id = document.getElementById('net-activate').value;
+      if (!id) return;
+      try {
+        const res = await api('/api/v1/logical-networks/' + id + '/simulate', { method: 'POST', body: '{}' });
+        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+    }
+    async function activateNetwork() {
+      const id = document.getElementById('net-activate').value;
+      if (!id) return;
+      try {
+        const res = await api('/api/v1/logical-networks/' + id + '/activate', { method: 'POST', body: '{}' });
+        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        await refreshAll();
+      } catch (e) { document.getElementById('out').textContent = JSON.stringify(e, null, 2); }
+    }
+    async function refreshAlerts() {
+      try {
+        const data = await api('/api/v1/alerts');
+        const alerts = data.alerts || [];
+        document.getElementById('alerts').textContent = alerts.length
+          ? alerts.map(a => a.code + (a.node_id ? ' ' + a.node_id : '')).join(' · ')
+          : '无告警';
+      } catch { document.getElementById('alerts').textContent = ''; }
     }
     function drawTopo() {
       const c = document.getElementById('topo');
@@ -188,22 +252,26 @@
       const cx = c.width / 2, cy = c.height / 2, r = Math.min(cx, cy) - 40;
       nodes.forEach((n, i) => {
         const a = (2 * Math.PI * i) / Math.max(nodes.length, 1);
-        pos[n.id] = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+        const id = n.id || n.ID;
+        pos[id] = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
       });
-      ctx.strokeStyle = '#f5a623';
-      ctx.lineWidth = 3;
       links.forEach(l => {
-        const a = pos[l.initiator_node_id], b = pos[l.listener_node_id];
+        const a = pos[l.initiator_node_id || l.InitiatorNodeID], b = pos[l.listener_node_id || l.ListenerNodeID];
         if (!a || !b) return;
+        ctx.strokeStyle = linkColor(l.state || l.State);
+        ctx.lineWidth = (l.state || l.State) === 'ready_unused' ? 4 : 2;
         ctx.beginPath();
         ctx.moveTo(a.x, a.y);
         ctx.lineTo(b.x, b.y);
         ctx.stroke();
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        ctx.fillStyle = '#f5a623';
+        ctx.fillStyle = linkColor(l.state || l.State);
         ctx.beginPath();
         ctx.arc(mx, my, 4, 0, 2 * Math.PI);
         ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.font = '10px sans-serif';
+        ctx.fillText(l.state || l.State || '', mx - 16, my - 8);
       });
       networks.filter(n => n.state !== 'deleted').forEach((net, ni) => {
         const col = net.display_color || ['#3366cc', '#27ae60', '#8e44ad', '#e67e22'][ni % 4];
@@ -217,9 +285,8 @@
         ctx.fillText(net.name, 12 + ni * 4, 22 + ni * 4);
       });
       nodes.forEach(n => {
-        const p = pos[n.id];
-        const col = n.display_color || nodeNetworkColor(n.id);
-        ctx.fillStyle = col;
+        const p = pos[n.id || n.ID];
+        ctx.fillStyle = nodeColor(n);
         ctx.beginPath();
         ctx.arc(p.x, p.y, 14, 0, 2 * Math.PI);
         ctx.fill();

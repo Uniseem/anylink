@@ -123,10 +123,16 @@ func (s *Server) handleRetireControllerEndpoint(w http.ResponseWriter, r *http.R
 		return
 	}
 	id := domain.ControllerEndpointID(r.PathValue("id"))
+	if err := s.cfg.Store.SetControllerEndpointState(r.Context(), id, domain.EndpointRetiring); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	orch, _ := s.orchestrator()
+	reqJSON, _ := json.Marshal(map[string]string{"controller_endpoint_id": string(id)})
+	_, _ = PublishAndStart(r.Context(), s.cfg.Store, orch, domain.OpTypePromoteControllerEP, string(reqJSON))
 	if err := s.cfg.Store.SetControllerEndpointState(r.Context(), id, domain.EndpointRetired); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	_, _ = CompileAndPublish(r.Context(), s.cfg.Store)
 	w.WriteHeader(http.StatusNoContent)
 }
