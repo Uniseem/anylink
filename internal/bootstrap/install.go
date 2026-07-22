@@ -22,6 +22,8 @@ import (
 	"golang.org/x/crypto/curve25519"
 
 	"github.com/FengYuchen1314/anylink/internal/join"
+	"github.com/FengYuchen1314/anylink/internal/release"
+	"github.com/FengYuchen1314/anylink/internal/security/sign"
 )
 
 const DefaultDataDir = "/var/lib/wiremesh"
@@ -273,7 +275,14 @@ func downloadAgent(baseURL string, b *join.Bundle, root string) error {
 		Timeout:   60 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: tlsConfigPin(b.ControllerCAFingerprint)},
 	}
-	resp, err := client.Get(strings.TrimRight(baseURL, "/") + "/assets/agent/linux-amd64")
+	base := strings.TrimRight(baseURL, "/")
+	var manifest release.Manifest
+	mresp, err := client.Get(base + "/api/v1/releases/stable")
+	if err == nil && mresp.StatusCode == http.StatusOK {
+		defer func() { _ = mresp.Body.Close() }()
+		_ = json.NewDecoder(mresp.Body).Decode(&manifest)
+	}
+	resp, err := client.Get(base + "/assets/agent/linux-amd64")
 	if err != nil {
 		return err
 	}
@@ -284,6 +293,14 @@ func downloadAgent(baseURL string, b *join.Bundle, root string) error {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
 		return err
+	}
+	if manifest.SchemaVersion == 1 && b.ControllerCommandPubkey != "" {
+		pub, err := sign.PublicFromBase64URL(b.ControllerCommandPubkey)
+		if err == nil {
+			if err := release.VerifyArtifact(manifest, pub, "linux-amd64", body); err != nil {
+				return err
+			}
+		}
 	}
 	binDir := filepath.Join(root, "bin")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {

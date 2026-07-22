@@ -21,6 +21,36 @@ type Manifest struct {
 
 // Verify checks manifest signature and artifact hashes.
 func Verify(m Manifest, pub ed25519.PublicKey, blobs map[string][]byte) error {
+	if err := verifySignature(m, pub); err != nil {
+		return err
+	}
+	for name, expect := range m.SHA256 {
+		b := blobs[name]
+		sum := sha256.Sum256(b)
+		if hex.EncodeToString(sum[:]) != expect {
+			return fmt.Errorf("release: hash mismatch for %s", name)
+		}
+	}
+	return nil
+}
+
+// VerifyArtifact checks manifest signature and one artifact hash.
+func VerifyArtifact(m Manifest, pub ed25519.PublicKey, arch string, blob []byte) error {
+	if err := verifySignature(m, pub); err != nil {
+		return err
+	}
+	expect, ok := m.SHA256[arch]
+	if !ok {
+		return fmt.Errorf("release: arch %s not in manifest", arch)
+	}
+	sum := sha256.Sum256(blob)
+	if hex.EncodeToString(sum[:]) != expect {
+		return fmt.Errorf("release: hash mismatch for %s", arch)
+	}
+	return nil
+}
+
+func verifySignature(m Manifest, pub ed25519.PublicKey) error {
 	if m.SchemaVersion != 1 {
 		return fmt.Errorf("release: unsupported schema")
 	}
@@ -40,13 +70,6 @@ func Verify(m Manifest, pub ed25519.PublicKey, blobs map[string][]byte) error {
 	}
 	if !ed25519.Verify(pub, body, sig) {
 		return fmt.Errorf("release: invalid signature")
-	}
-	for name, expect := range m.SHA256 {
-		b := blobs[name]
-		sum := sha256.Sum256(b)
-		if hex.EncodeToString(sum[:]) != expect {
-			return fmt.Errorf("release: hash mismatch for %s", name)
-		}
 	}
 	return nil
 }

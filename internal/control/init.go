@@ -122,6 +122,9 @@ func Init(cfg InitConfig) error {
 			return err
 		}
 	}
+	if err := writeReleaseManifest(root, cmdKey); err != nil {
+		return err
+	}
 	db, err := sqlite.Open(filepath.Join(root, "control.db"))
 	if err != nil {
 		return err
