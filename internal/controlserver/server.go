@@ -137,7 +137,16 @@ func (s *Server) handleCreateJoinToken(w http.ResponseWriter, r *http.Request) {
 	if len(urls) == 0 {
 		urls = []string{fmt.Sprintf("https://%s:%d", s.cfg.Identity.ListenHost, s.cfg.Identity.ListenPort)}
 	}
-	arch := "linux-amd64"
+	arch := r.URL.Query().Get("arch")
+	switch arch {
+	case "linux-amd64", "linux-arm64":
+	case "amd64":
+		arch = "linux-amd64"
+	case "arm64":
+		arch = "linux-arm64"
+	default:
+		arch = "linux-amd64"
+	}
 	blob, _ := os.ReadFile(filepath.Join(s.cfg.DataDir, "assets", "wiremesh-bootstrap-"+arch))
 	bootstrapSHA := sha256Hex(blob)
 	caFP := pki.FingerprintSHA256(s.cfg.CACertPEM)

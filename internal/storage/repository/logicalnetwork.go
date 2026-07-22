@@ -231,6 +231,19 @@ func (s *Store) UpdateLogicalNetworkState(ctx context.Context, tx *sql.Tx, id do
 	return err
 }
 
+// SoftDeleteLogicalNetwork marks a network deleted (state + deleted_at).
+func (s *Store) SoftDeleteLogicalNetwork(ctx context.Context, tx *sql.Tx, id domain.LogicalNetworkID, now time.Time) error {
+	_, err := exec(ctx, tx, s.DB, `UPDATE logical_networks SET state=?, deleted_at=? WHERE id=? AND deleted_at IS NULL`,
+		domain.NetworkDeleted, now.UTC().Format(time.RFC3339), id)
+	return err
+}
+
+// RestoreLogicalNetwork clears deleted_at and restores prior state after a failed delete op start.
+func (s *Store) RestoreLogicalNetwork(ctx context.Context, tx *sql.Tx, id domain.LogicalNetworkID, state domain.LogicalNetworkState) error {
+	_, err := exec(ctx, tx, s.DB, `UPDATE logical_networks SET state=?, deleted_at=NULL WHERE id=?`, state, id)
+	return err
+}
+
 // PublishCompiledConfigs stores compiled configs and bumps desired version (T10/T11).
 func (s *Store) PublishCompiledConfigs(ctx context.Context, configs map[domain.NodeID]*domain.DesiredConfig) error {
 	return s.WithTx(ctx, func(tx *sql.Tx) error {

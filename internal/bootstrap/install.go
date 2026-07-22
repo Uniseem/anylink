@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -25,6 +26,16 @@ import (
 	"github.com/FengYuchen1314/anylink/internal/release"
 	"github.com/FengYuchen1314/anylink/internal/security/sign"
 )
+
+// AssetArch returns the release asset arch label for this binary (linux-amd64/arm64).
+func AssetArch() string {
+	switch runtime.GOARCH {
+	case "arm64":
+		return "linux-arm64"
+	default:
+		return "linux-amd64"
+	}
+}
 
 const DefaultDataDir = "/var/lib/wiremesh"
 
@@ -65,7 +76,8 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 	if endpoint == "" {
 		return nil, fmt.Errorf("bootstrap: no controller endpoint")
 	}
-	if err := verifyBootstrapSHA(endpoint, bundle.ControllerCAFingerprint, bundle.BootstrapSHA256); err != nil {
+	arch := AssetArch()
+	if err := verifyBootstrapSHA(endpoint, bundle.ControllerCAFingerprint, bundle.BootstrapSHA256, arch); err != nil {
 		return nil, err
 	}
 	wgPriv, wgPubHex, err := generateWGKeypair()
@@ -83,7 +95,7 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 	if err := persistState(root, bundle, wgPriv, wgPubHex, agentKey, csrPEM, endpoint, resp); err != nil {
 		return nil, err
 	}
-	if err := downloadAgent(endpoint, bundle, root); err != nil {
+	if err := downloadAgent(endpoint, bundle, root, arch); err != nil {
 		return nil, err
 	}
 	return &InstallResult{
@@ -108,12 +120,15 @@ func pickEndpoint(urls []string) string {
 	return urls[0]
 }
 
-func verifyBootstrapSHA(baseURL, caFP, wantSHA string) error {
+func verifyBootstrapSHA(baseURL, caFP, wantSHA, arch string) error {
+	if arch == "" {
+		arch = AssetArch()
+	}
 	client := &http.Client{
 		Timeout:   30 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: tlsConfigPin(caFP)},
 	}
-	resp, err := client.Get(strings.TrimRight(baseURL, "/") + "/bootstrap/linux-amd64")
+	resp, err := client.Get(strings.TrimRight(baseURL, "/") + "/bootstrap/" + arch)
 	if err != nil {
 		return err
 	}
@@ -270,7 +285,10 @@ func mustJSON(v any) []byte {
 	return b
 }
 
-func downloadAgent(baseURL string, b *join.Bundle, root string) error {
+func downloadAgent(baseURL string, b *join.Bundle, root, arch string) error {
+	if arch == "" {
+		arch = AssetArch()
+	}
 	client := &http.Client{
 		Timeout:   60 * time.Second,
 		Transport: &http.Transport{TLSClientConfig: tlsConfigPin(b.ControllerCAFingerprint)},
@@ -282,7 +300,7 @@ func downloadAgent(baseURL string, b *join.Bundle, root string) error {
 		defer func() { _ = mresp.Body.Close() }()
 		_ = json.NewDecoder(mresp.Body).Decode(&manifest)
 	}
-	resp, err := client.Get(base + "/assets/agent/linux-amd64")
+	resp, err := client.Get(base + "/assets/agent/" + arch)
 	if err != nil {
 		return err
 	}
@@ -297,7 +315,7 @@ func downloadAgent(baseURL string, b *join.Bundle, root string) error {
 	if manifest.SchemaVersion == 1 && b.ControllerCommandPubkey != "" {
 		pub, err := sign.PublicFromBase64URL(b.ControllerCommandPubkey)
 		if err == nil {
-			if err := release.VerifyArtifact(manifest, pub, "linux-amd64", body); err != nil {
+			if err := release.VerifyArtifact(manifest, pub, arch, body); err != nil {
 				return err
 			}
 		}

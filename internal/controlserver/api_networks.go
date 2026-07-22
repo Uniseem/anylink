@@ -257,19 +257,24 @@ func (s *Server) handleDeleteLogicalNetwork(w http.ResponseWriter, r *http.Reque
 		writeAPIError(w, errNotFound("network not found"))
 		return
 	}
-	if err := s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkDeleted); err != nil {
+	if net.DeletedAt != nil || net.State == domain.NetworkDeleted {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	now := time.Now().UTC()
+	if err := s.cfg.Store.SoftDeleteLogicalNetwork(ctx, nil, id, now); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	orch, err := s.orchestrator()
 	if err != nil {
-		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
+		_ = s.cfg.Store.RestoreLogicalNetwork(ctx, nil, id, net.State)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id)})
 	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeDeleteLogicalNet, string(reqJSON)); err != nil {
-		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, net.State)
+		_ = s.cfg.Store.RestoreLogicalNetwork(ctx, nil, id, net.State)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

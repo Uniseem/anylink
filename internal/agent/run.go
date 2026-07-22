@@ -87,8 +87,9 @@ func Run(cfg RunConfig) error {
 		}
 		return nil
 	}
+	// Controller may be briefly unreachable at boot; keep retrying like the loop.
 	if err := tick(); err != nil {
-		return err
+		_, _ = fmt.Fprintln(os.Stderr, err.Error())
 	}
 	t := time.NewTicker(interval)
 	defer t.Stop()

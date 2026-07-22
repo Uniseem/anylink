@@ -56,11 +56,12 @@ install -m 755 "${BIN}" /usr/local/bin/wiremesh-control
 
 UNIT_SRC="${DATA_DIR}/systemd/wiremesh-control.service"
 if [[ -f "${UNIT_SRC}" ]] && command -v systemctl >/dev/null 2>&1; then
-  # Prefer the installed binary path; drop unused admin env (auth uses admin.json hash).
-  sed -e "s|^ExecStart=.*|ExecStart=/usr/local/bin/wiremesh-control run --data-dir ${DATA_DIR}|" \
+  UNIT_TMP="$(mktemp "${TMP}/wiremesh-control.service.XXXXXX")"
+  # Quote data-dir so paths with spaces remain a single ExecStart argument.
+  sed -e "s|^ExecStart=.*|ExecStart=/usr/local/bin/wiremesh-control run --data-dir '${DATA_DIR}'|" \
       -e '/^Environment=WIREMESH_ADMIN_PASSWORD=/d' \
-      "${UNIT_SRC}" > /tmp/wiremesh-control.service
-  install -m 644 /tmp/wiremesh-control.service /etc/systemd/system/wiremesh-control.service
+      "${UNIT_SRC}" > "${UNIT_TMP}"
+  install -m 644 "${UNIT_TMP}" /etc/systemd/system/wiremesh-control.service
   systemctl daemon-reload
   systemctl enable --now wiremesh-control.service
 fi
