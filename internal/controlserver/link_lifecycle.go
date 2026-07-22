@@ -59,10 +59,6 @@ func (lc *LinkLifecycle) OnParticipantPrepared(ctx context.Context, op *domain.O
 		if nodeID == link.ListenerNodeID {
 			_ = lc.Store.UpdatePhysicalLinkState(ctx, nil, linkID, domain.LinkPreparingInitiator)
 		}
-	case domain.LinkPreparingInitiator:
-		if nodeID == link.InitiatorNodeID {
-			// handshaking is set when operation succeeds
-		}
 	}
 }
 

@@ -139,9 +139,6 @@ func (s *Server) handlePatchPhysicalLinkEndpoint(w http.ResponseWriter, r *http.
 		writeAPIError(w, errNotFound("link not found"))
 		return
 	}
-	if link.RolesFrozen() {
-		// endpoint update allowed per §8 but not role swap
-	}
 	ep := domain.Endpoint{Host: req.EndpointHost, Port: uint16(req.EndpointPort)}
 	if link.State != domain.LinkDraft {
 		if err := domain.ValidateEndpointUpdate(*link, ep); err != nil {
