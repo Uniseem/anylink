@@ -45,9 +45,9 @@ func TestInsertNodeAndLink(t *testing.T) {
 	}
 	link := domain.PhysicalLink{
 		ID: "link-1", InitiatorNodeID: "node-sh", ListenerNodeID: "node-ix",
-		Endpoint: domain.Endpoint{Host: "10.88.0.1", Port: 14304},
+		Endpoint:            domain.Endpoint{Host: "10.88.0.1", Port: 14304},
 		PersistentKeepalive: domain.DefaultInitiatorKeepalive,
-		State: domain.LinkDraft, CreatedAt: now,
+		State:               domain.LinkDraft, CreatedAt: now,
 	}
 	if err := st.InsertPhysicalLink(ctx, nil, link); err != nil {
 		t.Fatal(err)

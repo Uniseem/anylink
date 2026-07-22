@@ -15,8 +15,8 @@ import (
 
 // RunConfig configures control run.
 type RunConfig struct {
-	DataDir    string
-	ListenAddr string
+	DataDir     string
+	ListenAddr  string
 	BaseContext context.Context
 }
 
