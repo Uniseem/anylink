@@ -1,8 +1,0 @@
-{
-  "name": "sign-jcs-envelope",
-  "seed_b64url": "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA",
-  "public_key_b64url": "ebVWLo_mVPlAeLES6KmLp5AfhTrmlb7X4OORC60ElmQ",
-  "input": {"v": 1, "msg": "anylink-t00"},
-  "canonical": "{\"msg\":\"anylink-t00\",\"v\":1}",
-  "signature_b64url": "8EK5UfkyyLFtviLTP3WKrbV3SudtY6IVkEr1wwrPgyklgwFaQjR0Z_kqy7ITToQOf3Cv6HuT5qHO8KEdHBYoBw"
-}

@@ -1,3 +1,4 @@
+// Package cli is the shared entrypoint for WireMesh command binaries (T00).
 package cli
 
 import (
@@ -5,14 +6,11 @@ import (
 	"io"
 	"os"
 
-	bootstrapcli "anylink/internal/bootstrap/cli"
-	"anylink/internal/buildinfo"
-	"anylink/internal/control"
+	"github.com/FengYuchen1314/anylink/internal/apperror"
+	"github.com/FengYuchen1314/anylink/internal/buildinfo"
 )
 
-const NotImplemented = "not_implemented"
-
-// Run is the shared entrypoint. anylink supports control init|run; bootstrap supports install.
+// Run handles --version and returns exit code. Subcommands arrive in T03/T04.
 func Run(binary string, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 1 && (args[0] == "--version" || args[0] == "-version" || args[0] == "version") {
 		if err := buildinfo.WriteVersion(stdout, binary); err != nil {
@@ -21,17 +19,11 @@ func Run(binary string, args []string, stdout, stderr io.Writer) int {
 		}
 		return 0
 	}
-	if binary == "anylink" && len(args) >= 1 && args[0] == "control" {
-		return control.RunCLI(args[1:], stdout, stderr)
-	}
-	if binary == "anylink-bootstrap" {
-		return bootstrapcli.Run(args, os.Stdin, stdout, stderr)
-	}
-	_, _ = fmt.Fprintln(stderr, NotImplemented)
+	_, _ = fmt.Fprintln(stderr, apperror.NotImplemented)
 	return 1
 }
 
-// Main wires os.Args into Run for a command binary.
+// Main wires os.Args into Run.
 func Main(binary string) {
 	os.Exit(Run(binary, os.Args[1:], os.Stdout, os.Stderr))
 }

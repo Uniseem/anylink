@@ -1,0 +1,64 @@
+// Package spec holds repository contract tests against the v1.0 baseline document.
+package spec
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+const baselineDoc = "WireMesh-树形多跳WireGuard控制器-v1.0-实现基线.md"
+
+func repoRoot(t *testing.T) string {
+	t.Helper()
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("caller")
+	}
+	return filepath.Clean(filepath.Join(filepath.Dir(file), ".."))
+}
+
+func TestBaselineDocumentPresent(t *testing.T) {
+	root := repoRoot(t)
+	p := filepath.Join(root, baselineDoc)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(b)
+	for _, needle := range []string{
+		"WireMesh 树形多跳 WireGuard 控制器",
+		"v1.0 IMPLEMENTATION BASELINE",
+		"## T00：仓库与工具链",
+		"ERR_NOT_IMPLEMENTED",
+		"initiator -> listener",
+	} {
+		if !strings.Contains(s, needle) {
+			t.Fatalf("baseline missing %q", needle)
+		}
+	}
+}
+
+func TestLegacyArchiveDocumented(t *testing.T) {
+	root := repoRoot(t)
+	b, err := os.ReadFile(filepath.Join(root, "LEGACY.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), "anylink-legacy-end") {
+		t.Fatal("LEGACY.md must reference anylink-legacy-end tag")
+	}
+}
+
+func TestReleaseManifestPlaceholder(t *testing.T) {
+	root := repoRoot(t)
+	b, err := os.ReadFile(filepath.Join(root, "release", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(b), `"product": "wiremesh"`) {
+		t.Fatal("manifest product must be wiremesh")
+	}
+}

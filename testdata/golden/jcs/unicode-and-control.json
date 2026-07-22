@@ -1,5 +1,0 @@
-{
-  "name": "unicode-and-control",
-  "input_json": "{\"euro\":\"€\",\"ctrl\":\"\\u0001\"}",
-  "canonical": "{\"ctrl\":\"\\u0001\",\"euro\":\"€\"}"
-}

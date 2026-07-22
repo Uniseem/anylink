@@ -21,11 +21,7 @@ linters:
   exclusions:
     generated: lax
     rules:
-      # Test cleanup / Close defer patterns: ignore errcheck on Close in tests.
       - path: _test\.go
-        linters:
-          - errcheck
-      - path: sync_windows\.go
         linters:
           - errcheck
 
@@ -36,4 +32,4 @@ formatters:
   settings:
     goimports:
       local-prefixes:
-        - anylink
+        - github.com/FengYuchen1314/anylink

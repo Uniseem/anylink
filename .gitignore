@@ -1,34 +1,8 @@
-# Build outputs
-/bin/
 /dist/
+/bin/
 *.exe
 *.test
 *.out
-
-# SBOM / release artifacts
-/sbom.spdx.json
-/manifest.json
-/manifest.sig
-anylink-linux-*
-anylink-launcher-linux-*
-anylink-bootstrap-linux-*
-anylink-sign-linux-*
-
-# IDE / OS
-.idea/
-.vscode/
-*.swp
-.DS_Store
-Thumbs.db
-
-# Coverage / profiling
-coverage.out
-coverage.html
-*.prof
-
-# Go fuzz cache (keep hand-written corpus/)
-**/testdata/fuzz/
-
-# Local env
-.env
-.env.*
+/.idea/
+/.vscode/
+/coverage.out

@@ -1,5 +1,0 @@
-{
-  "name": "object-key-sort",
-  "input": {"b": 2, "a": 1},
-  "canonical": "{\"a\":1,\"b\":2}"
-}
