@@ -2,97 +2,510 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="color-scheme" content="light"/>
   <title>WireMesh 控制台</title>
   <style>
+    :root {
+      color-scheme: light;
+      --bg: #f3f6fb;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --border: #dbe3ef;
+      --border-strong: #c8d3e1;
+      --text: #172033;
+      --muted: #637083;
+      --primary: #2458d3;
+      --primary-hover: #1d49b4;
+      --primary-soft: #edf3ff;
+      --success: #16794f;
+      --success-soft: #eaf8f1;
+      --warning: #a65712;
+      --warning-soft: #fff5e8;
+      --danger: #bd2c2c;
+      --shadow: 0 12px 32px rgba(23, 32, 51, 0.07);
+      --radius: 16px;
+    }
+
     * { box-sizing: border-box; }
-    body { font-family: system-ui, sans-serif; margin: 1.5rem; }
-    .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-    canvas { border: 1px solid #ccc; width: 100%; background: #fafafa; }
-    pre { background: #f4f4f4; padding: 0.75rem; overflow: auto; max-height: 320px; font-size: 12px; }
-    section { margin-bottom: 1rem; }
-    fieldset { margin-bottom: 0.75rem; border: 1px solid #ddd; padding: 0.5rem 0.75rem; }
-    legend { font-weight: 600; }
-    label { display: block; margin: 0.25rem 0; font-size: 13px; }
-    input, select { margin-left: 0.25rem; }
-    .warn { color: #c0392b; font-size: 13px; }
-    .bar { background: #f8f8f8; padding: 0.5rem; margin-bottom: 0.75rem; font-size: 13px; }
-    .ok { color: #18794e; }
-    button { margin: 0.15rem; }
-    @media (max-width: 900px) {
-      body { margin: 0.75rem; }
+
+    html { min-width: 0; background: var(--bg); }
+
+    body {
+      margin: 0;
+      min-width: 0;
+      overflow-x: hidden;
+      background:
+        radial-gradient(circle at 90% -10%, rgba(36, 88, 211, 0.12), transparent 32rem),
+        var(--bg);
+      color: var(--text);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      line-height: 1.5;
+    }
+
+    button, input, select { font: inherit; }
+
+    button, input, select, pre { min-width: 0; }
+
+    button {
+      min-height: 40px;
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      padding: 0.55rem 0.9rem;
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 650;
+      cursor: pointer;
+      transition: border-color 150ms ease, box-shadow 150ms ease, background 150ms ease, transform 150ms ease;
+    }
+
+    button:hover {
+      border-color: #9aa9bd;
+      background: var(--surface-subtle);
+    }
+
+    button:active { transform: translateY(1px); }
+
+    button:focus-visible, input:focus-visible, select:focus-visible, [tabindex]:focus-visible {
+      outline: 3px solid rgba(36, 88, 211, 0.2);
+      outline-offset: 2px;
+    }
+
+    button.primary {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: #fff;
+      box-shadow: 0 5px 14px rgba(36, 88, 211, 0.2);
+    }
+
+    button.primary:hover { border-color: var(--primary-hover); background: var(--primary-hover); }
+
+    button.quiet {
+      min-height: 34px;
+      padding: 0.35rem 0.7rem;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.82rem;
+    }
+
+    button:disabled { cursor: wait; opacity: 0.65; transform: none; }
+
+    input, select {
+      width: 100%;
+      min-height: 40px;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 0.5rem 0.65rem;
+      background: #fff;
+      color: var(--text);
+      transition: border-color 150ms ease, box-shadow 150ms ease;
+    }
+
+    input:hover, select:hover { border-color: #9aa9bd; }
+    input:focus, select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(36, 88, 211, 0.1); }
+    input[type="color"] { width: 64px; padding: 0.25rem; }
+    select[multiple] { min-height: 116px; padding: 0.4rem; }
+
+    .app-shell {
+      width: min(100% - 40px, 1520px);
+      margin: 0 auto;
+      padding: 34px 0 56px;
+    }
+
+    .app-header { margin-bottom: 18px; }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+
+    .brand-mark {
+      display: grid;
+      flex: 0 0 50px;
+      width: 50px;
+      height: 50px;
+      place-items: center;
+      border-radius: 15px;
+      background: linear-gradient(145deg, #3470f0, #173fa8);
+      color: #fff;
+      font-size: 1.4rem;
+      font-weight: 850;
+      box-shadow: 0 10px 24px rgba(36, 88, 211, 0.25);
+    }
+
+    h1, h2, p { margin-top: 0; }
+    h1 { margin-bottom: 2px; font-size: clamp(1.65rem, 3vw, 2.25rem); line-height: 1.16; letter-spacing: -0.035em; }
+    h2 { margin-bottom: 0; font-size: 1.05rem; line-height: 1.3; }
+    .eyebrow { margin-bottom: 2px; color: var(--primary); font-size: 0.72rem; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; }
+    .subtitle { margin-bottom: 0; color: var(--muted); font-size: 0.9rem; }
+
+    .connection-banner {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.78rem 0.95rem;
+      background: rgba(255, 255, 255, 0.76);
+      color: var(--muted);
+      font-size: 0.86rem;
+      overflow-wrap: anywhere;
+    }
+
+    .connection-banner::before {
+      content: "";
+      flex: 0 0 9px;
+      width: 9px;
+      height: 9px;
+      margin-top: 0.34rem;
+      border-radius: 50%;
+      background: #8b98aa;
+      box-shadow: 0 0 0 4px rgba(139, 152, 170, 0.14);
+    }
+
+    .connection-banner.ok { border-color: #cbe9da; background: var(--success-soft); color: var(--success); }
+    .connection-banner.ok::before { background: var(--success); box-shadow: 0 0 0 4px rgba(22, 121, 79, 0.13); }
+    .connection-banner.warn { border-color: #f0d9ba; background: var(--warning-soft); color: var(--warning); }
+    .connection-banner.warn::before { background: var(--warning); box-shadow: 0 0 0 4px rgba(166, 87, 18, 0.13); }
+
+    .card {
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .access-panel {
+      display: grid;
+      grid-template-columns: minmax(180px, 0.6fr) minmax(320px, 1.6fr) minmax(160px, 0.65fr);
+      align-items: end;
+      gap: 16px;
+      margin-bottom: 14px;
+      padding: 18px;
+    }
+
+    .section-heading p { margin: 4px 0 0; color: var(--muted); font-size: 0.8rem; }
+
+    .access-controls { display: grid; grid-template-columns: minmax(180px, 1fr) auto auto; align-items: end; gap: 10px; min-width: 0; }
+
+    .field { display: grid; min-width: 0; gap: 6px; color: #465368; font-size: 0.78rem; font-weight: 700; }
+    .field-hint { color: var(--muted); font-size: 0.72rem; font-weight: 500; }
+
+    .alert-summary {
+      min-height: 40px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 0;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.5rem 0.7rem;
+      background: var(--surface-subtle);
+      color: var(--muted);
+      font-size: 0.78rem;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
+
+    .alert-summary.ok { border-color: #cbe9da; background: var(--success-soft); color: var(--success); }
+    .alert-summary.warn { border-color: #f0d9ba; background: var(--warning-soft); color: var(--warning); }
+
+    .action-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 18px;
+      padding: 12px 14px;
+    }
+
+    .action-group, .join-action { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+    .join-action select { width: auto; min-width: 145px; }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(340px, 0.85fr);
+      align-items: start;
+      gap: 18px;
+      min-width: 0;
+    }
+
+    .layout > *, .workspace, .control-grid, .output-panel { min-width: 0; }
+    .workspace { display: grid; gap: 18px; }
+    .control-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+
+    fieldset {
+      margin: 0;
+      min-width: 0;
+      border: 1px solid var(--border);
+      padding: 18px;
+    }
+
+    fieldset legend {
+      padding: 0 8px;
+      color: var(--text);
+      font-size: 1rem;
+      font-weight: 800;
+    }
+
+    .form-card { display: grid; align-content: start; gap: 13px; }
+    .activation-card { grid-column: 1 / -1; }
+    .activation-grid { display: grid; grid-template-columns: minmax(180px, 1fr) auto auto; align-items: end; gap: 10px; }
+    .form-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-top: 2px; }
+    .divider { height: 1px; margin: 3px 0; background: var(--border); }
+    .inline-message { min-height: 20px; margin-top: -4px; color: var(--danger); font-size: 0.78rem; }
+
+    .panel { padding: 18px; }
+    .panel-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .panel-header p { margin: 3px 0 0; color: var(--muted); font-size: 0.78rem; }
+
+    .topology-frame {
+      width: 100%;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: linear-gradient(rgba(219, 227, 239, 0.42) 1px, transparent 1px), linear-gradient(90deg, rgba(219, 227, 239, 0.42) 1px, transparent 1px), #fbfcfe;
+      background-size: 24px 24px;
+    }
+
+    canvas { display: block; width: 100%; height: auto; max-height: 440px; }
+
+    .table-scroll { max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    th, td { padding: 0.7rem 0.75rem; border-bottom: 1px solid var(--border); text-align: left; overflow-wrap: anywhere; }
+    th { background: var(--surface-subtle); color: var(--muted); font-size: 0.7rem; letter-spacing: 0.06em; text-transform: uppercase; }
+    tr:last-child td { border-bottom: 0; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: var(--primary-soft); }
+    .empty-row { color: var(--muted); text-align: center; cursor: default; }
+
+    .output-panel {
+      position: sticky;
+      top: 18px;
+      align-self: start;
+      overflow: hidden;
+    }
+
+    .output-panel .panel-header { margin: 0; padding: 18px; border-bottom: 1px solid var(--border); }
+    .output-actions { display: flex; gap: 7px; flex-wrap: wrap; justify-content: flex-end; }
+
+    pre {
+      width: 100%;
+      max-width: 100%;
+      min-height: 430px;
+      max-height: calc(100vh - 175px);
+      margin: 0;
+      padding: 18px;
+      overflow: auto;
+      background: #101827;
+      color: #dce7f7;
+      font: 0.78rem/1.65 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+      tab-size: 2;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .output-meta { display: block; margin-top: 4px; color: var(--muted); font-size: 0.72rem; font-weight: 500; }
+
+    @media (max-width: 1120px) {
+      .access-panel { grid-template-columns: 1fr; align-items: stretch; }
+      .alert-summary { justify-content: flex-start; text-align: left; }
       .layout { grid-template-columns: 1fr; }
-      input, select { max-width: 100%; }
+      .output-panel { position: static; }
+      pre { min-height: 320px; max-height: 520px; }
+    }
+
+    @media (max-width: 760px) {
+      .app-shell { width: min(100% - 24px, 1520px); padding: 20px 0 34px; }
+      .brand-mark { flex-basis: 44px; width: 44px; height: 44px; border-radius: 13px; }
+      .subtitle { display: none; }
+      .access-controls, .activation-grid { grid-template-columns: 1fr; }
+      .action-bar { align-items: stretch; flex-direction: column; }
+      .action-group, .join-action { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .join-action select { width: 100%; }
+      .control-grid { grid-template-columns: 1fr; }
+      .activation-card { grid-column: auto; }
+      fieldset, .panel { padding: 15px; }
+      .output-panel .panel-header { padding: 15px; }
+      pre { min-height: 280px; padding: 15px; font-size: 0.72rem; }
+    }
+
+    @media (max-width: 460px) {
+      .action-group, .join-action { grid-template-columns: 1fr; }
+      .form-actions { display: grid; grid-template-columns: 1fr; }
+      .panel-header { align-items: stretch; flex-direction: column; }
+      .output-actions { justify-content: flex-start; }
     }
   </style>
 </head>
 <body>
-  <h1>WireMesh 控制台</h1>
-  <div id="connection" class="bar">正在检查连接…</div>
-  <label>管理员密码 <input id="token" type="password" autocomplete="current-password" size="40"/></label>
-  <div id="alerts" class="bar"></div>
-  <section>
-    <button onclick="refreshAll()">刷新拓扑</button>
-    <button onclick="load('/api/v1/status')">状态</button>
-    <button onclick="load('/api/v1/alerts')">告警</button>
-    <button onclick="loadOperations()">操作中心</button>
-    <select id="join-arch" aria-label="节点架构">
-      <option value="linux-amd64">Linux amd64</option>
-      <option value="linux-arm64">Linux arm64</option>
-    </select>
-    <button onclick="createJoinToken()">生成节点安装命令</button>
-  </section>
-  <div class="layout">
-    <div>
-      <fieldset>
-        <legend>创建物理链路</legend>
-        <label>名称 <input id="link-name" placeholder="link-a-b"/></label>
-        <label>Initiator <select id="link-init"></select></label>
-        <label>Listener <select id="link-listen"></select></label>
-        <label>Endpoint host <input id="link-host" placeholder="203.0.113.1"/></label>
-        <label>Port <input id="link-port" type="number" value="51820"/></label>
-        <button onclick="createLink()">创建链路</button>
-        <label>Prepare 链路 <select id="link-prepare"></select></label>
-        <button onclick="prepareLink()">Prepare</button>
-      </fieldset>
-      <fieldset>
-        <legend>激活逻辑网络</legend>
-        <label>网络 <select id="net-activate"></select></label>
-        <button onclick="simulateNetwork()">路径模拟</button>
-        <button onclick="activateNetwork()">Activate</button>
-      </fieldset>
-      <fieldset>
-        <legend>创建逻辑网络</legend>
-        <label>名称 <input id="net-name" placeholder="prod-mesh"/></label>
-        <label>CIDR <input id="net-cidr" value="10.88.0.0/24"/></label>
-        <label>颜色 <input id="net-color" type="color" value="#3366cc"/></label>
-        <label>成员（多选 Ctrl） <select id="net-members" multiple size="4" style="min-width:220px"></select></label>
-        <label>物理链路（多选） <select id="net-links" multiple size="3" style="min-width:220px"></select></label>
-        <button onclick="validateTree()">验证树形</button>
-        <button onclick="createNetwork()">创建网络</button>
-        <div id="tree-msg" class="warn"></div>
-      </fieldset>
-      <h2>物理拓扑</h2>
-      <canvas id="topo" width="520" height="360"></canvas>
-      <h2>操作进度</h2>
-      <table id="ops" border="1" cellpadding="6" style="border-collapse:collapse;width:100%"></table>
-    </div>
-    <div>
-      <h2>API 输出</h2>
-      <pre id="out">{}</pre>
-    </div>
+  <div class="app-shell">
+    <header class="app-header">
+      <div class="brand-row">
+        <div class="brand-mark" aria-hidden="true">W</div>
+        <div>
+          <p class="eyebrow">Secure mesh networking</p>
+          <h1>WireMesh 控制台</h1>
+          <p class="subtitle">集中管理节点、物理链路与逻辑网络</p>
+        </div>
+      </div>
+      <div id="connection" class="connection-banner" role="status" aria-live="polite">正在检查控制器连接…</div>
+    </header>
+
+    <section class="card access-panel" aria-labelledby="access-title">
+      <div class="section-heading">
+        <h2 id="access-title">管理员访问</h2>
+        <p>密码仅保存在当前页面内存中</p>
+      </div>
+      <div class="access-controls">
+        <label class="field" for="token">
+          <span>管理员密码</span>
+          <input id="token" type="password" autocomplete="current-password" placeholder="输入安装时设置的密码"/>
+        </label>
+        <button id="toggle-token" type="button" class="quiet" onclick="togglePassword()" aria-pressed="false">显示密码</button>
+        <button id="refresh-button" type="button" class="primary" onclick="refreshAll(this)">连接并刷新</button>
+      </div>
+      <div id="alerts" class="alert-summary" role="status" aria-live="polite">登录后显示告警</div>
+    </section>
+
+    <nav class="card action-bar" aria-label="控制台快捷操作">
+      <div class="action-group">
+        <button type="button" onclick="load('/api/v1/status', '控制器状态')">控制器状态</button>
+        <button type="button" onclick="load('/api/v1/alerts', '告警详情')">告警详情</button>
+        <button type="button" onclick="loadOperations()">操作中心</button>
+      </div>
+      <div class="join-action">
+        <select id="join-arch" aria-label="节点架构">
+          <option value="linux-amd64">Linux amd64</option>
+          <option value="linux-arm64">Linux arm64</option>
+        </select>
+        <button type="button" class="primary" onclick="createJoinToken()">生成节点安装命令</button>
+      </div>
+    </nav>
+
+    <main class="layout">
+      <div class="workspace">
+        <div class="control-grid">
+          <fieldset class="card form-card">
+            <legend>创建物理链路</legend>
+            <label class="field" for="link-name"><span>名称</span><input id="link-name" placeholder="例如 link-a-b"/></label>
+            <label class="field" for="link-init"><span>发起节点（Initiator）</span><select id="link-init"></select></label>
+            <label class="field" for="link-listen"><span>监听节点（Listener）</span><select id="link-listen"></select></label>
+            <label class="field" for="link-host"><span>监听端点地址</span><input id="link-host" placeholder="203.0.113.1"/></label>
+            <label class="field" for="link-port"><span>WireGuard 端口</span><input id="link-port" type="number" min="1" max="65535" value="51820"/></label>
+            <div class="form-actions"><button type="button" class="primary" onclick="createLink()">创建链路</button></div>
+            <div class="divider" aria-hidden="true"></div>
+            <label class="field" for="link-prepare"><span>待准备链路</span><select id="link-prepare"></select></label>
+            <div class="form-actions"><button type="button" onclick="prepareLink()">准备链路</button></div>
+          </fieldset>
+
+          <fieldset class="card form-card">
+            <legend>创建逻辑网络</legend>
+            <label class="field" for="net-name"><span>名称</span><input id="net-name" placeholder="例如 prod-mesh"/></label>
+            <label class="field" for="net-cidr"><span>网段（CIDR）</span><input id="net-cidr" value="10.88.0.0/24"/></label>
+            <label class="field" for="net-color"><span>拓扑颜色</span><input id="net-color" type="color" value="#3366cc"/></label>
+            <label class="field" for="net-members"><span>成员节点</span><span class="field-hint">按 Ctrl / Command 可多选</span><select id="net-members" multiple size="4"></select></label>
+            <label class="field" for="net-links"><span>物理链路</span><span class="field-hint">请选择组成树形结构的链路</span><select id="net-links" multiple size="3"></select></label>
+            <div class="form-actions">
+              <button type="button" onclick="validateTree()">验证树形</button>
+              <button type="button" class="primary" onclick="createNetwork()">创建网络</button>
+            </div>
+            <div id="tree-msg" class="inline-message" role="status" aria-live="polite"></div>
+          </fieldset>
+
+          <fieldset class="card form-card activation-card">
+            <legend>激活逻辑网络</legend>
+            <div class="activation-grid">
+              <label class="field" for="net-activate"><span>待激活网络</span><select id="net-activate"></select></label>
+              <button type="button" onclick="simulateNetwork()">路径模拟</button>
+              <button type="button" class="primary" onclick="activateNetwork()">激活网络</button>
+            </div>
+          </fieldset>
+        </div>
+
+        <section class="card panel" aria-labelledby="topology-title">
+          <div class="panel-header">
+            <div><h2 id="topology-title">物理拓扑</h2><p>节点和链路状态概览</p></div>
+          </div>
+          <div class="topology-frame"><canvas id="topo" width="900" height="430"></canvas></div>
+        </section>
+
+        <section class="card panel" aria-labelledby="operations-title">
+          <div class="panel-header">
+            <div><h2 id="operations-title">操作进度</h2><p>点击记录查看参与节点详情</p></div>
+          </div>
+          <div class="table-scroll">
+            <table id="ops">
+              <thead><tr><th scope="col">ID</th><th scope="col">类型</th><th scope="col">状态</th></tr></thead>
+              <tbody><tr><td class="empty-row" colspan="3">尚未加载操作记录</td></tr></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+      <aside class="card output-panel" aria-labelledby="output-title">
+        <div class="panel-header">
+          <div>
+            <h2 id="output-title">API 输出</h2>
+            <span id="output-meta" class="output-meta">等待操作</span>
+          </div>
+          <div class="output-actions">
+            <button type="button" class="quiet" onclick="copyOutput()">复制</button>
+            <button type="button" class="quiet" onclick="clearOutput()">清空</button>
+          </div>
+        </div>
+        <pre id="out" tabindex="0">{}</pre>
+      </aside>
+    </main>
   </div>
+
   <script>
     let nodes = [], links = [], networks = [];
+
+    function setOutput(value, label) {
+      document.getElementById('out').textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      document.getElementById('output-meta').textContent = (label || '已更新') + ' · ' + new Date().toLocaleTimeString();
+    }
+
+    function clearOutput() {
+      document.getElementById('out').textContent = '{}';
+      document.getElementById('output-meta').textContent = '已清空';
+    }
+
+    async function copyOutput() {
+      const text = document.getElementById('out').textContent;
+      try {
+        await navigator.clipboard.writeText(text);
+        document.getElementById('output-meta').textContent = '已复制到剪贴板';
+      } catch {
+        document.getElementById('output-meta').textContent = '复制失败，请手动选择文本';
+      }
+    }
+
+    function togglePassword() {
+      const input = document.getElementById('token');
+      const button = document.getElementById('toggle-token');
+      const showing = input.type === 'text';
+      input.type = showing ? 'password' : 'text';
+      button.textContent = showing ? '显示密码' : '隐藏密码';
+      button.setAttribute('aria-pressed', String(!showing));
+      input.focus();
+    }
+
     async function api(path, opts = {}) {
       const token = document.getElementById('token').value;
-      const res = await fetch(path, {
-        ...opts,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + token,
-          ...(opts.headers || {}),
-        },
-      });
+      const headers = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(opts.headers || {}),
+      };
+      if (!headers.Authorization) delete headers.Authorization;
+      const res = await fetch(path, { ...opts, headers });
       const text = await res.text();
       let body;
       try { body = JSON.parse(text); } catch { body = text; }
@@ -104,64 +517,117 @@
       }
       return body;
     }
-    async function load(path) {
-      try {
-        document.getElementById('out').textContent = JSON.stringify(await api(path), null, 2);
-      } catch (e) { showError(e); }
+
+    async function load(path, label) {
+      try { setOutput(await api(path), label); } catch (error) { showError(error); }
     }
+
     function fillSelect(sel, items, valueKey, labelFn) {
-      sel.innerHTML = '';
-      for (const it of items) {
-        const o = document.createElement('option');
-        o.value = it[valueKey];
-        o.textContent = labelFn(it);
-        sel.appendChild(o);
+      sel.replaceChildren();
+      for (const item of items) {
+        const option = document.createElement('option');
+        option.value = item[valueKey];
+        option.textContent = labelFn(item);
+        sel.appendChild(option);
       }
     }
-    async function loadOperations() {
-      const data = await api('/api/v1/operations');
-      const ops = data.operations || [];
-      document.getElementById('out').textContent = JSON.stringify(data, null, 2);
-      const tbl = document.getElementById('ops');
-      tbl.innerHTML = '<tr><th>ID</th><th>类型</th><th>状态</th></tr>';
-      for (const op of ops.slice(0, 10)) {
-        const tr = document.createElement('tr');
-        tr.innerHTML = `<td>${op.ID || op.id}</td><td>${op.Type || op.type}</td><td>${op.State || op.state}</td>`;
-        tr.onclick = async () => {
-          const detail = await api('/api/v1/operations/' + (op.ID || op.id));
-          const parts = (detail.participants || []).map(p =>
-            `${p.NodeID || p.node_id}: ${p.Phase || p.phase}`).join(', ');
-          document.getElementById('out').textContent = JSON.stringify(detail, null, 2) + '\n\n' + parts;
+
+    function tableCell(value) {
+      const cell = document.createElement('td');
+      cell.textContent = value == null ? '' : String(value);
+      return cell;
+    }
+
+    function renderOperations(operations) {
+      const tbody = document.querySelector('#ops tbody');
+      tbody.replaceChildren();
+      if (!operations.length) {
+        const row = document.createElement('tr');
+        const cell = tableCell('暂无操作记录');
+        cell.colSpan = 3;
+        cell.className = 'empty-row';
+        row.appendChild(cell);
+        tbody.appendChild(row);
+        return;
+      }
+      for (const operation of operations.slice(0, 10)) {
+        const id = operation.ID || operation.id;
+        const row = document.createElement('tr');
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-label', '查看操作 ' + id);
+        row.appendChild(tableCell(id));
+        row.appendChild(tableCell(operation.Type || operation.type));
+        row.appendChild(tableCell(operation.State || operation.state));
+        const openDetail = async () => {
+          try {
+            const detail = await api('/api/v1/operations/' + encodeURIComponent(id));
+            const participants = (detail.participants || []).map(participant =>
+              `${participant.NodeID || participant.node_id}: ${participant.Phase || participant.phase}`).join(', ');
+            setOutput(JSON.stringify(detail, null, 2) + (participants ? '\n\n参与节点：' + participants : ''), '操作详情');
+          } catch (error) { showError(error); }
         };
-        tbl.appendChild(tr);
+        row.addEventListener('click', openDetail);
+        row.addEventListener('keydown', event => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            openDetail();
+          }
+        });
+        tbody.appendChild(row);
       }
     }
-    async function refreshAll() {
+
+    async function loadOperations() {
       try {
-        const [n, l, nets] = await Promise.all([
+        const data = await api('/api/v1/operations');
+        renderOperations(data.operations || []);
+        setOutput(data, '操作中心');
+      } catch (error) { showError(error); }
+    }
+
+    async function refreshAll(trigger) {
+      if (!document.getElementById('token').value) {
+        document.getElementById('token').focus();
+        setOutput({ message: '请输入管理员密码后再连接。' }, '需要登录');
+        return;
+      }
+      if (trigger) {
+        trigger.disabled = true;
+        trigger.textContent = '正在刷新…';
+      }
+      try {
+        const [nodeData, linkData, networkData] = await Promise.all([
           api('/api/v1/nodes'),
           api('/api/v1/physical-links'),
           api('/api/v1/logical-networks'),
         ]);
-      nodes = n.nodes || [];
-      links = l.physical_links || [];
-      networks = nets.logical_networks || [];
-      fillSelect(document.getElementById('link-init'), nodes, 'id', x => x.name || x.id);
-      fillSelect(document.getElementById('link-listen'), nodes, 'id', x => x.name || x.id);
-      fillSelect(document.getElementById('net-members'), nodes, 'id', x => x.name || x.id);
-      fillSelect(document.getElementById('net-links'), links, 'id', x => (x.name || x.id) + ' (' + (x.state || x.State) + ')');
-      fillSelect(document.getElementById('link-prepare'), links.filter(l => (l.state || l.State) === 'draft'), 'id', x => x.name || x.id);
-      fillSelect(document.getElementById('net-activate'), networks.filter(n => n.state === 'draft'), 'id', x => x.name || x.id);
-      drawTopo();
-      await refreshAlerts();
-      document.getElementById('out').textContent = JSON.stringify({
-        nodes: nodes.length, links: links.length, networks: networks.length,
-      }, null, 2);
-      } catch (e) { showError(e); }
+        nodes = nodeData.nodes || [];
+        links = linkData.physical_links || [];
+        networks = networkData.logical_networks || [];
+        fillSelect(document.getElementById('link-init'), nodes, 'id', item => item.name || item.id);
+        fillSelect(document.getElementById('link-listen'), nodes, 'id', item => item.name || item.id);
+        fillSelect(document.getElementById('net-members'), nodes, 'id', item => item.name || item.id);
+        fillSelect(document.getElementById('net-links'), links, 'id', item => (item.name || item.id) + ' (' + (item.state || item.State) + ')');
+        fillSelect(document.getElementById('link-prepare'), links.filter(item => (item.state || item.State) === 'draft'), 'id', item => item.name || item.id);
+        fillSelect(document.getElementById('net-activate'), networks.filter(item => item.state === 'draft'), 'id', item => item.name || item.id);
+        drawTopo();
+        await refreshAlerts();
+        setOutput({ nodes: nodes.length, links: links.length, networks: networks.length }, '拓扑已刷新');
+      } catch (error) {
+        showError(error);
+      } finally {
+        if (trigger) {
+          trigger.disabled = false;
+          trigger.textContent = '连接并刷新';
+        }
+      }
     }
-    function selectedValues(sel) {
-      return Array.from(sel.selectedOptions).map(o => o.value);
+
+    function selectedValues(select) {
+      return Array.from(select.selectedOptions).map(option => option.value);
     }
+
     async function createLink() {
       const body = {
         name: document.getElementById('link-name').value,
@@ -171,31 +637,31 @@
         endpoint_port: Number(document.getElementById('link-port').value),
       };
       try {
-        const res = await api('/api/v1/physical-links', { method: 'POST', body: JSON.stringify(body) });
-        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        const result = await api('/api/v1/physical-links', { method: 'POST', body: JSON.stringify(body) });
         await refreshAll();
-      } catch (e) {
-        showError(e);
-      }
+        setOutput(result, '物理链路已创建');
+      } catch (error) { showError(error); }
     }
+
     async function validateTree() {
-      const msg = document.getElementById('tree-msg');
-      msg.textContent = '';
+      const message = document.getElementById('tree-msg');
+      message.textContent = '';
       const body = {
         member_node_ids: selectedValues(document.getElementById('net-members')),
         physical_link_ids: selectedValues(document.getElementById('net-links')),
       };
       try {
-        const res = await api('/api/v1/logical-networks/validate-tree', { method: 'POST', body: JSON.stringify(body) });
-        msg.textContent = '树形验证通过';
-        msg.style.color = '#27ae60';
-        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-      } catch (e) {
-        msg.textContent = (e.body && (e.body.message || e.body.code)) || '验证失败';
-        msg.style.color = '#c0392b';
-        showError(e);
+        const result = await api('/api/v1/logical-networks/validate-tree', { method: 'POST', body: JSON.stringify(body) });
+        message.textContent = '树形验证通过';
+        message.style.color = 'var(--success)';
+        setOutput(result, '树形验证通过');
+      } catch (error) {
+        message.textContent = (error.body && (error.body.message || error.body.code)) || '验证失败';
+        message.style.color = 'var(--danger)';
+        showError(error);
       }
     }
+
     async function createNetwork() {
       const body = {
         name: document.getElementById('net-name').value,
@@ -205,149 +671,180 @@
         physical_link_ids: selectedValues(document.getElementById('net-links')),
       };
       try {
-        const res = await api('/api/v1/logical-networks', { method: 'POST', body: JSON.stringify(body) });
-        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        const result = await api('/api/v1/logical-networks', { method: 'POST', body: JSON.stringify(body) });
         await refreshAll();
-      } catch (e) {
-        showError(e);
-      }
+        setOutput(result, '逻辑网络已创建');
+      } catch (error) { showError(error); }
     }
+
     function linkColor(state) {
-      const m = {
+      const colors = {
         draft: '#95a5a6', preparing_listener: '#3498db', preparing_initiator: '#2980b9',
         handshaking: '#9b59b6', ready_unused: '#f5a623', in_use: '#e67e22',
         degraded: '#e74c3c', down: '#c0392b', updating: '#1abc9c', failed: '#7f8c8d',
       };
-      return m[state] || '#f5a623';
+      return colors[state] || '#f5a623';
     }
-    function nodeColor(n) {
-      if (n.state === 'offline') return '#95a5a6';
-      if (n.desired_config_version > n.applied_config_version) return '#e67e22';
-      return '#3366cc';
+
+    function nodeColor(node) {
+      if (node.state === 'offline') return '#95a5a6';
+      if (node.desired_config_version > node.applied_config_version) return '#e67e22';
+      return '#2458d3';
     }
+
     async function createJoinToken() {
       try {
         const arch = document.getElementById('join-arch').value;
-        const res = await api('/api/v1/join-tokens?arch=' + encodeURIComponent(arch), { method: 'POST', body: '{}' });
-        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-      } catch (e) { showError(e); }
+        const result = await api('/api/v1/join-tokens?arch=' + encodeURIComponent(arch), { method: 'POST', body: '{}' });
+        setOutput(result, '节点安装命令已生成');
+      } catch (error) { showError(error); }
     }
+
     async function prepareLink() {
       const id = document.getElementById('link-prepare').value;
       if (!id) return;
       try {
-        const res = await api('/api/v1/physical-links/' + id + '/prepare', { method: 'POST', body: '{}' });
-        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        const result = await api('/api/v1/physical-links/' + encodeURIComponent(id) + '/prepare', { method: 'POST', body: '{}' });
         await refreshAll();
-      } catch (e) { showError(e); }
+        setOutput(result, '链路准备已开始');
+      } catch (error) { showError(error); }
     }
+
     async function simulateNetwork() {
       const id = document.getElementById('net-activate').value;
       if (!id) return;
       try {
-        const res = await api('/api/v1/logical-networks/' + id + '/simulate', { method: 'POST', body: '{}' });
-        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
-      } catch (e) { showError(e); }
+        const result = await api('/api/v1/logical-networks/' + encodeURIComponent(id) + '/simulate', { method: 'POST', body: '{}' });
+        setOutput(result, '路径模拟结果');
+      } catch (error) { showError(error); }
     }
+
     async function activateNetwork() {
       const id = document.getElementById('net-activate').value;
       if (!id) return;
       try {
-        const res = await api('/api/v1/logical-networks/' + id + '/activate', { method: 'POST', body: '{}' });
-        document.getElementById('out').textContent = JSON.stringify(res, null, 2);
+        const result = await api('/api/v1/logical-networks/' + encodeURIComponent(id) + '/activate', { method: 'POST', body: '{}' });
         await refreshAll();
-      } catch (e) { showError(e); }
+        setOutput(result, '网络激活已开始');
+      } catch (error) { showError(error); }
     }
+
     async function refreshAlerts() {
+      const element = document.getElementById('alerts');
       try {
         const data = await api('/api/v1/alerts');
         const alerts = data.alerts || [];
-        document.getElementById('alerts').textContent = alerts.length
-          ? alerts.map(a => a.code + (a.node_id ? ' ' + a.node_id : '')).join(' · ')
-          : '无告警';
-      } catch { document.getElementById('alerts').textContent = ''; }
+        element.textContent = alerts.length
+          ? alerts.map(alert => alert.code + (alert.node_id ? ' ' + alert.node_id : '')).join(' · ')
+          : '当前无告警';
+        element.className = 'alert-summary ' + (alerts.length ? 'warn' : 'ok');
+      } catch {
+        element.textContent = '告警暂不可用';
+        element.className = 'alert-summary warn';
+      }
     }
+
     function drawTopo() {
-      const c = document.getElementById('topo');
-      const ctx = c.getContext('2d');
-      ctx.clearRect(0, 0, c.width, c.height);
-      const pos = {};
-      const cx = c.width / 2, cy = c.height / 2, r = Math.min(cx, cy) - 40;
-      nodes.forEach((n, i) => {
-        const a = (2 * Math.PI * i) / Math.max(nodes.length, 1);
-        const id = n.id || n.ID;
-        pos[id] = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+      const canvas = document.getElementById('topo');
+      const context = canvas.getContext('2d');
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      if (!nodes.length) {
+        context.fillStyle = '#718096';
+        context.font = '16px system-ui, sans-serif';
+        context.textAlign = 'center';
+        context.fillText('连接后将在此显示节点拓扑', canvas.width / 2, canvas.height / 2);
+        context.textAlign = 'start';
+        return;
+      }
+      const positions = {};
+      const centerX = canvas.width / 2, centerY = canvas.height / 2;
+      const radius = Math.min(centerX, centerY) - 70;
+      nodes.forEach((node, index) => {
+        const angle = (2 * Math.PI * index) / Math.max(nodes.length, 1);
+        const id = node.id || node.ID;
+        positions[id] = { x: centerX + radius * Math.cos(angle), y: centerY + radius * Math.sin(angle) };
       });
-      links.forEach(l => {
-        const a = pos[l.initiator_node_id || l.InitiatorNodeID], b = pos[l.listener_node_id || l.ListenerNodeID];
-        if (!a || !b) return;
-        ctx.strokeStyle = linkColor(l.state || l.State);
-        ctx.lineWidth = (l.state || l.State) === 'ready_unused' ? 4 : 2;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        ctx.fillStyle = linkColor(l.state || l.State);
-        ctx.beginPath();
-        ctx.arc(mx, my, 4, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.fillStyle = '#111';
-        ctx.font = '10px sans-serif';
-        ctx.fillText(l.state || l.State || '', mx - 16, my - 8);
+      links.forEach(link => {
+        const start = positions[link.initiator_node_id || link.InitiatorNodeID];
+        const end = positions[link.listener_node_id || link.ListenerNodeID];
+        if (!start || !end) return;
+        const state = link.state || link.State;
+        context.strokeStyle = linkColor(state);
+        context.lineWidth = state === 'ready_unused' ? 4 : 2;
+        context.beginPath();
+        context.moveTo(start.x, start.y);
+        context.lineTo(end.x, end.y);
+        context.stroke();
+        const middleX = (start.x + end.x) / 2, middleY = (start.y + end.y) / 2;
+        context.fillStyle = linkColor(state);
+        context.beginPath();
+        context.arc(middleX, middleY, 5, 0, 2 * Math.PI);
+        context.fill();
+        context.fillStyle = '#354052';
+        context.font = '11px system-ui, sans-serif';
+        context.fillText(state || '', middleX - 20, middleY - 10);
       });
-      networks.filter(n => n.state !== 'deleted').forEach((net, ni) => {
-        const col = net.display_color || ['#3366cc', '#27ae60', '#8e44ad', '#e67e22'][ni % 4];
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1;
-        ctx.setLineDash([4, 4]);
-        ctx.strokeRect(8 + ni * 4, 8 + ni * 4, c.width - 16 - ni * 8, c.height - 16 - ni * 8);
-        ctx.setLineDash([]);
-        ctx.fillStyle = col;
-        ctx.font = '11px sans-serif';
-        ctx.fillText(net.name, 12 + ni * 4, 22 + ni * 4);
+      networks.filter(network => network.state !== 'deleted').forEach((network, index) => {
+        const color = network.display_color || ['#3366cc', '#27ae60', '#8e44ad', '#e67e22'][index % 4];
+        context.strokeStyle = color;
+        context.lineWidth = 1;
+        context.setLineDash([5, 5]);
+        context.strokeRect(12 + index * 5, 12 + index * 5, canvas.width - 24 - index * 10, canvas.height - 24 - index * 10);
+        context.setLineDash([]);
+        context.fillStyle = color;
+        context.font = '12px system-ui, sans-serif';
+        context.fillText(network.name, 18 + index * 5, 30 + index * 5);
       });
-      nodes.forEach(n => {
-        const p = pos[n.id || n.ID];
-        ctx.fillStyle = nodeColor(n);
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 14, 0, 2 * Math.PI);
-        ctx.fill();
-        ctx.fillStyle = '#111';
-        ctx.font = '11px sans-serif';
-        ctx.fillText(n.name || n.id, p.x - 20, p.y + 28);
+      nodes.forEach(node => {
+        const position = positions[node.id || node.ID];
+        context.fillStyle = nodeColor(node);
+        context.beginPath();
+        context.arc(position.x, position.y, 16, 0, 2 * Math.PI);
+        context.fill();
+        context.strokeStyle = '#ffffff';
+        context.lineWidth = 4;
+        context.stroke();
+        context.fillStyle = '#172033';
+        context.font = '12px system-ui, sans-serif';
+        context.textAlign = 'center';
+        context.fillText(node.name || node.id, position.x, position.y + 34);
       });
+      context.textAlign = 'start';
     }
+
     function showError(error) {
-      const payload = {
+      setOutput({
         status: error && error.status,
         message: error && error.message,
         body: error && error.body,
-      };
-      document.getElementById('out').textContent = JSON.stringify(payload, null, 2);
+      }, error && error.status === 401 ? '管理员密码错误' : '请求失败');
     }
+
     async function checkConnection() {
-      const el = document.getElementById('connection');
+      const element = document.getElementById('connection');
       try {
         const health = await api('/healthz', { headers: { Authorization: '' } });
         const browserURL = window.location.origin;
         const proxy = window.location.protocol === 'http:';
-        el.className = 'bar ' + (proxy && !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname) ? 'warn' : 'ok');
-        el.textContent = proxy
+        const publicHTTP = proxy && !['localhost', '127.0.0.1', '::1'].includes(window.location.hostname);
+        element.className = 'connection-banner ' + (publicHTTP ? 'warn' : 'ok');
+        element.textContent = proxy
           ? `UI 当前通过 HTTP 打开（${browserURL}）。公网部署必须由 HTTPS 反向代理保护；Agent 仍使用 ${health.public_url || '原生 mTLS HTTPS 端口'}。`
           : `UI HTTPS 已连接：${browserURL}；Agent 端点：${health.public_url || browserURL}`;
-      } catch (e) {
-        el.className = 'bar warn';
-        el.textContent = '控制器连接失败：' + (e.message || e);
+      } catch (error) {
+        element.className = 'connection-banner warn';
+        element.textContent = '控制器连接失败：' + (error.message || error);
       }
     }
+
     document.getElementById('token').addEventListener('keydown', event => {
-      if (event.key === 'Enter') refreshAll();
+      if (event.key === 'Enter') refreshAll(document.getElementById('refresh-button'));
     });
     window.addEventListener('unhandledrejection', event => {
       event.preventDefault();
       showError(event.reason);
     });
+    drawTopo();
     checkConnection();
   </script>
 </body>
