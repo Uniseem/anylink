@@ -170,27 +170,22 @@ func (s *Server) handlePreparePhysicalLink(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, errBadRequest(apperror.LinkNotReady, "link must be draft"))
 		return
 	}
-	now := time.Now().UTC()
-	opID := domain.OperationID("op-" + uuid.NewString())
 	reqJSON, _ := json.Marshal(map[string]string{"physical_link_id": string(id)})
-	if err := s.cfg.Store.WithTx(ctx, func(tx *sql.Tx) error {
-		if err := s.cfg.Store.UpdatePhysicalLinkState(ctx, tx, id, domain.LinkPreparingListener); err != nil {
-			return err
-		}
-		return s.cfg.Store.InsertOperation(ctx, tx, domain.Operation{
-			ID: opID, Type: domain.OpTypeCreatePhysicalLink, State: domain.OpPreparing,
-			RequestJSON: string(reqJSON), CreatedAt: now, UpdatedAt: now,
-		})
-	}); err != nil {
+	if err := s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkPreparingListener); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	orch, err := s.orchestrator()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeCreatePhysicalLink, string(reqJSON))
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	_ = s.cfg.Store.UpdatePhysicalLinkState(ctx, nil, id, domain.LinkReadyUnused)
-	_ = s.cfg.Store.UpdateOperationState(ctx, nil, opID, domain.OpSucceeded, `{}`)
-	if _, err := CompileAndPublish(ctx, s.cfg.Store); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"operation_id": opID, "state": domain.LinkReadyUnused})
 }
 

@@ -171,32 +171,26 @@ func (s *Server) handleActivateLogicalNetwork(w http.ResponseWriter, r *http.Req
 		return
 	}
 	now := time.Now().UTC()
-	opID := domain.OperationID("op-" + uuid.NewString())
 	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id)})
-	if err := s.cfg.Store.WithTx(ctx, func(tx *sql.Tx) error {
-		if err := s.cfg.Store.UpdateLogicalNetworkState(ctx, tx, id, domain.NetworkActivating); err != nil {
-			return err
-		}
-		return s.cfg.Store.InsertOperation(ctx, tx, domain.Operation{
-			ID: opID, Type: domain.OpTypeActivateLogicalNet, State: domain.OpActivating,
-			RequestJSON: string(reqJSON), CreatedAt: now, UpdatedAt: now,
-		})
-	}); err != nil {
+	if err := s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkActivating); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	res, err := CompileAndPublish(ctx, s.cfg.Store)
+	orch, err := s.orchestrator()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	opID, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeActivateLogicalNet, string(reqJSON))
 	if err != nil {
 		_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkFailed)
-		_ = s.cfg.Store.UpdateOperationState(ctx, nil, opID, domain.OpFailed, err.Error())
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	_ = s.cfg.Store.UpdateLogicalNetworkState(ctx, nil, id, domain.NetworkActive)
-	_ = s.cfg.Store.UpdateOperationState(ctx, nil, opID, domain.OpSucceeded, `{}`)
 	_ = s.cfg.Store.InsertAudit(ctx, nil, uuid.NewString(), "admin", "activate_network", "logical_network", string(id), "{}", now)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"operation_id": opID, "state": domain.NetworkActive, "traces": len(res.Traces),
+		"operation_id": opID, "state": domain.NetworkActive,
 	})
 }
 
@@ -262,7 +256,9 @@ func (s *Server) handleDeleteLogicalNetwork(w http.ResponseWriter, r *http.Reque
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	_, _ = CompileAndPublish(r.Context(), s.cfg.Store)
+	orch, _ := s.orchestrator()
+	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id)})
+	_, _ = PublishAndStart(r.Context(), s.cfg.Store, orch, domain.OpTypeDeleteLogicalNet, string(reqJSON))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -332,7 +328,13 @@ func (s *Server) handleAddLeafLogicalNetwork(w http.ResponseWriter, r *http.Requ
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if _, err := CompileAndPublish(ctx, s.cfg.Store); err != nil {
+	orch, err := s.orchestrator()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id), "node_id": req.NodeID})
+	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeAddLeaf, string(reqJSON)); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
@@ -397,7 +399,13 @@ func (s *Server) handleRemoveLeafLogicalNetwork(w http.ResponseWriter, r *http.R
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	if _, err := CompileAndPublish(ctx, s.cfg.Store); err != nil {
+	orch, err := s.orchestrator()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	reqJSON, _ := json.Marshal(map[string]string{"logical_network_id": string(id), "node_id": req.NodeID})
+	if _, err := PublishAndStart(ctx, s.cfg.Store, orch, domain.OpTypeRemoveLeaf, string(reqJSON)); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}

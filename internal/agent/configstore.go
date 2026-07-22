@@ -72,8 +72,28 @@ func (s *ConfigStore) SaveDesired(version int64, configJSON []byte) error {
 
 // Transaction tracks an in-progress config apply for crash recovery (§16.2).
 type Transaction struct {
-	Phase   string `json:"phase"`
-	Version int64  `json:"version"`
+	Phase       string `json:"phase"`
+	Version     int64  `json:"version"`
+	OperationID string `json:"operation_id,omitempty"`
+}
+
+func (s *ConfigStore) SaveTransaction(tx *Transaction) error {
+	if tx == nil {
+		return s.ClearTransaction()
+	}
+	if err := s.EnsureLayout(); err != nil {
+		return err
+	}
+	raw, err := json.Marshal(tx)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(filepath.Join(s.Root, "config", "transaction.json"), raw, 0o600)
+}
+
+// LoadVersion reads a staged config revision.
+func (s *ConfigStore) LoadVersion(version int64) ([]byte, error) {
+	return os.ReadFile(filepath.Join(s.Root, "config", "versions", fmt.Sprintf("%d.json", version)))
 }
 
 func (s *ConfigStore) LoadTransaction() (*Transaction, error) {
@@ -108,7 +128,10 @@ func (s *ConfigStore) RecoverIncomplete() error {
 	if tx == nil {
 		return nil
 	}
-	return s.ClearTransaction()
+	if tx.Phase == "committed" {
+		return s.ClearTransaction()
+	}
+	return nil
 }
 
 func writeAtomic(path string, data []byte, mode os.FileMode) error {

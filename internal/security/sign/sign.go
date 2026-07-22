@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"strings"
 )
@@ -62,4 +63,26 @@ func LoadPublic(path string) (ed25519.PublicKey, error) {
 // PublicBase64URL returns base64url-encoded public key for Join Bundle.
 func PublicBase64URL(pub ed25519.PublicKey) string {
 	return base64.RawURLEncoding.EncodeToString(pub)
+}
+
+// Sign returns hex-encoded Ed25519 signature over message.
+func Sign(priv ed25519.PrivateKey, msg []byte) []byte {
+	return ed25519.Sign(priv, msg)
+}
+
+// Verify checks Ed25519 signature.
+func Verify(pub ed25519.PublicKey, msg, sig []byte) bool {
+	return ed25519.Verify(pub, msg, sig)
+}
+
+// PublicFromBase64URL decodes Join Bundle command pubkey.
+func PublicFromBase64URL(s string) (ed25519.PublicKey, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("sign: bad public key length")
+	}
+	return ed25519.PublicKey(raw), nil
 }

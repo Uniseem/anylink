@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"github.com/FengYuchen1314/anylink/internal/domain"
 )
 
 // RunConfig configures the agent main loop.
@@ -32,11 +34,19 @@ func Run(cfg RunConfig) error {
 		return err
 	}
 	store := NewConfigStore(root)
-	if err := store.RecoverIncomplete(); err != nil {
-		return err
-	}
 	client, err := NewClient(mat)
 	if err != nil {
+		return err
+	}
+	applier := cfg.WGApplier
+	if applier == nil {
+		applier, err = newDefaultConfigApplier()
+		if err != nil {
+			return err
+		}
+	}
+	runner := &TransactionRunner{Store: store, Applier: applier, Root: root}
+	if err := runner.Recover(); err != nil {
 		return err
 	}
 	interval := cfg.HeartbeatInterval
@@ -49,27 +59,25 @@ func Run(cfg RunConfig) error {
 	}
 	tick := func() error {
 		applied, _ := store.ActiveVersion()
-		resp, err := client.Heartbeat(applied)
+		phase, txVer, opID := runner.CurrentPhase()
+		resp, err := client.Heartbeat(HeartbeatRequest{
+			AppliedConfigVersion: applied,
+			TransactionPhase:     phase,
+			TransactionVersion:   txVer,
+			OperationID:          opID,
+		})
 		if err != nil {
 			return err
 		}
-		if resp.DesiredConfigVersion > applied && len(resp.DesiredConfig) > 0 {
-			applier, err := cfg.WGApplier, error(nil)
-			if applier == nil {
-				applier, err = newDefaultConfigApplier()
+		cmd := resp.ConfigCommand
+		if cmd == nil && resp.DesiredConfigVersion > applied && len(resp.DesiredConfig) > 0 {
+			cmd = &domain.ConfigCommand{
+				Action: domain.ConfigCmdApply, ConfigVersion: resp.DesiredConfigVersion,
+				DesiredConfig: resp.DesiredConfig,
 			}
-			if err != nil {
-				return err
-			}
-			if err := store.StageVersion(resp.DesiredConfigVersion, resp.DesiredConfig); err != nil {
-				return err
-			}
-			if err := applier.ApplyDesired(resp.DesiredConfig, root); err != nil {
-				return err
-			}
-			if err := store.PromoteActive(resp.DesiredConfigVersion); err != nil {
-				return err
-			}
+		}
+		if cmd != nil && cmd.Action != domain.ConfigCmdNone {
+			return runner.HandleCommand(cmd)
 		}
 		return nil
 	}

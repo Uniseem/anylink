@@ -91,6 +91,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/audit-events", s.handleListAudit)
 	mux.HandleFunc("GET /api/v1/operations", s.handleListOperations)
 	mux.HandleFunc("GET /api/v1/operations/{id}", s.handleGetOperation)
+	mux.HandleFunc("GET /api/v1/releases/{slot}", s.handleGetRelease)
+	mux.HandleFunc("POST /api/v1/releases/{slot}", s.handlePublishRelease)
+	mux.HandleFunc("GET /assets/agent/{arch}", s.handleGetAgentAsset)
 	mux.Handle("/", webUIHandler())
 	return mux
 }

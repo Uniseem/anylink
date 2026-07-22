@@ -10,22 +10,27 @@ import (
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/buildinfo"
+	"github.com/FengYuchen1314/anylink/internal/domain"
 )
 
 const DefaultHeartbeatInterval = 30 * time.Second
 
 // HeartbeatRequest is sent by the agent each tick.
 type HeartbeatRequest struct {
-	AppliedConfigVersion int64  `json:"applied_config_version"`
-	AgentVersion         string `json:"agent_version"`
-	Health               string `json:"health"`
+	AppliedConfigVersion int64                        `json:"applied_config_version"`
+	AgentVersion         string                       `json:"agent_version"`
+	Health               string                       `json:"health"`
+	TransactionPhase     domain.AgentTransactionPhase `json:"transaction_phase,omitempty"`
+	TransactionVersion   int64                        `json:"transaction_version,omitempty"`
+	OperationID          domain.OperationID           `json:"operation_id,omitempty"`
 }
 
 // HeartbeatResponse is returned by the controller.
 type HeartbeatResponse struct {
-	NodeState            string          `json:"node_state"`
-	DesiredConfigVersion int64           `json:"desired_config_version"`
-	DesiredConfig        json.RawMessage `json:"desired_config,omitempty"`
+	NodeState            string                `json:"node_state"`
+	DesiredConfigVersion int64                 `json:"desired_config_version"`
+	DesiredConfig        json.RawMessage       `json:"desired_config,omitempty"`
+	ConfigCommand        *domain.ConfigCommand `json:"config_command,omitempty"`
 }
 
 // Client talks to controller agent APIs over mTLS.
@@ -53,18 +58,23 @@ func NewClient(mat *Material) (*Client, error) {
 }
 
 // Heartbeat posts agent liveness and returns desired config metadata.
-func (c *Client) Heartbeat(appliedVersion int64) (*HeartbeatResponse, error) {
-	body, _ := json.Marshal(HeartbeatRequest{
-		AppliedConfigVersion: appliedVersion,
-		AgentVersion:         buildinfo.Version,
-		Health:               "ok",
-	})
-	req, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/v1/agent/heartbeat", bytes.NewReader(body))
+func (c *Client) Heartbeat(req HeartbeatRequest) (*HeartbeatResponse, error) {
+	if req.AgentVersion == "" {
+		req.AgentVersion = buildinfo.Version
+	}
+	if req.Health == "" {
+		req.Health = "ok"
+	}
+	if req.TransactionPhase == "" {
+		req.TransactionPhase = domain.AgentTxNone
+	}
+	body, _ := json.Marshal(req)
+	httpReq, err := http.NewRequest(http.MethodPost, c.BaseURL+"/api/v1/agent/heartbeat", bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := c.HTTP.Do(req)
+	httpReq.Header.Set("Content-Type", "application/json")
+	resp, err := c.HTTP.Do(httpReq)
 	if err != nil {
 		return nil, err
 	}

@@ -8,8 +8,8 @@ import (
 	"github.com/FengYuchen1314/anylink/internal/storage/repository"
 )
 
-// CompileAndPublish runs the route compiler and stores desired configs (T10).
-func CompileAndPublish(ctx context.Context, st *repository.Store) (*compiler.Result, error) {
+// CompileAll loads state and runs the route compiler without persisting.
+func CompileAll(ctx context.Context, st *repository.Store) (*compiler.Result, error) {
 	nodeMap, linkMap, bundles, refs, err := st.LoadCompileInput(ctx, 0)
 	if err != nil {
 		return nil, err
@@ -36,6 +36,15 @@ func CompileAndPublish(ctx context.Context, st *repository.Store) (*compiler.Res
 		return nil, err
 	}
 	if err := compiler.ValidateTraces(res.Traces); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+// CompileAndPublish runs the route compiler and stores active desired configs (T10).
+func CompileAndPublish(ctx context.Context, st *repository.Store) (*compiler.Result, error) {
+	res, err := CompileAll(ctx, st)
+	if err != nil {
 		return nil, err
 	}
 	if err := st.PublishCompiledConfigs(ctx, res.Configs); err != nil {

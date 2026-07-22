@@ -40,3 +40,24 @@ func (s *Store) insertNodeConfig(ctx context.Context, tx *sql.Tx, nodeID domain.
 		nodeID, version, jsonBody, hash, state, at.UTC().Format(time.RFC3339))
 	return err
 }
+
+// PublishPreparedConfigs stores prepared configs and sets desired version (T11 PREPARE).
+func (s *Store) PublishPreparedConfigs(ctx context.Context, configs map[domain.NodeID]*domain.DesiredConfig) error {
+	return s.WithTx(ctx, func(tx *sql.Tx) error {
+		now := time.Now().UTC()
+		for nodeID, cfg := range configs {
+			raw, err := json.Marshal(cfg)
+			if err != nil {
+				return err
+			}
+			if err := s.insertNodeConfig(ctx, tx, nodeID, cfg.ConfigVersion, string(raw), cfg.ConfigHash, string(domain.ConfigPrepared), now); err != nil {
+				return err
+			}
+			_, err = exec(ctx, tx, s.DB, `UPDATE nodes SET desired_config_version=? WHERE id=?`, cfg.ConfigVersion, nodeID)
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

@@ -81,6 +81,9 @@ func NodeInstall(cfg InstallConfig) (*InstallResult, error) {
 	if err := persistState(root, bundle, wgPriv, wgPubHex, agentKey, csrPEM, endpoint, resp); err != nil {
 		return nil, err
 	}
+	if err := downloadAgent(endpoint, bundle, root); err != nil {
+		return nil, err
+	}
 	return &InstallResult{
 		NodeID: resp.NodeID, TransportIP: resp.TransportIP,
 		NetworkID: bundle.NetworkID, ControllerURL: endpoint, State: resp.State,
@@ -223,10 +226,12 @@ func persistState(root string, b *join.Bundle, wgPriv, wgPub string, agentKey *e
 	identity := map[string]any{
 		"node_id": resp.NodeID, "network_id": b.NetworkID,
 		"transport_ip": resp.TransportIP, "state": resp.State,
-		"controller_endpoints": endpoints,
+		"controller_endpoints":      endpoints,
+		"controller_command_pubkey": b.ControllerCommandPubkey,
 	}
 	files := map[string][]byte{
 		filepath.Join(root, "identity.json"):          mustJSON(identity),
+		filepath.Join(root, "keys", "command.pub"):    []byte(b.ControllerCommandPubkey),
 		filepath.Join(root, "keys", "wg.key"):         []byte(wgPriv),
 		filepath.Join(root, "keys", "wg.pub"):         []byte(wgPub),
 		filepath.Join(root, "keys", "agent.crt"):      []byte(resp.NodeCertPEM),
@@ -261,4 +266,32 @@ func writeFile0600(path string, data []byte) error {
 func mustJSON(v any) []byte {
 	b, _ := json.MarshalIndent(v, "", "  ")
 	return b
+}
+
+func downloadAgent(baseURL string, b *join.Bundle, root string) error {
+	client := &http.Client{
+		Timeout:   60 * time.Second,
+		Transport: &http.Transport{TLSClientConfig: tlsConfigPin(b.ControllerCAFingerprint)},
+	}
+	resp, err := client.Get(strings.TrimRight(baseURL, "/") + "/assets/agent/linux-amd64")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("bootstrap: agent asset http %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	if err != nil {
+		return err
+	}
+	binDir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(binDir, 0o700); err != nil {
+		return err
+	}
+	dest := filepath.Join(binDir, "wiremesh-agent")
+	if err := os.WriteFile(dest, body, 0o755); err != nil {
+		return err
+	}
+	return nil
 }

@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/FengYuchen1314/anylink/internal/domain"
 	"github.com/FengYuchen1314/anylink/internal/security/pki"
+	"github.com/FengYuchen1314/anylink/internal/security/sign"
 )
 
 func (s *Server) nodeFromRequest(r *http.Request) (domain.NodeID, *x509.Certificate, error) {
@@ -23,6 +25,14 @@ func (s *Server) nodeFromRequest(r *http.Request) (domain.NodeID, *x509.Certific
 	return domain.NodeID(nodeID), cert, nil
 }
 
+func (s *Server) orchestrator() (*Orchestrator, error) {
+	priv, err := sign.LoadPrivate(filepath.Join(s.cfg.DataDir, "identity", "command_sign.key"))
+	if err != nil {
+		return &Orchestrator{Store: s.cfg.Store}, nil
+	}
+	return &Orchestrator{Store: s.cfg.Store, SignKey: priv}, nil
+}
+
 func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 	nodeID, _, err := s.nodeFromRequest(r)
 	if err != nil {
@@ -30,9 +40,12 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		AppliedConfigVersion int64  `json:"applied_config_version"`
-		AgentVersion         string `json:"agent_version"`
-		Health               string `json:"health"`
+		AppliedConfigVersion int64                        `json:"applied_config_version"`
+		AgentVersion         string                       `json:"agent_version"`
+		Health               string                       `json:"health"`
+		TransactionPhase     domain.AgentTransactionPhase `json:"transaction_phase"`
+		TransactionVersion   int64                        `json:"transaction_version"`
+		OperationID          domain.OperationID           `json:"operation_id"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)
@@ -60,22 +73,36 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 			AppliedConfigVersion: node.AppliedConfigVersion,
 		}
 	}
-	var desired json.RawMessage
-	if node.DesiredConfigVersion > 0 {
-		cfg, _, err := s.cfg.Store.GetNodeConfig(ctx, nodeID, node.DesiredConfigVersion)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if len(cfg) > 0 {
-			desired = cfg
-		}
+	orch, err := s.orchestrator()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	if req.TransactionPhase != domain.AgentTxNone {
+		_ = orch.HandleAgentPhase(ctx, nodeID, req.TransactionPhase, req.TransactionVersion, req.OperationID)
+	}
+	cmd, err := orch.HeartbeatCommand(ctx, nodeID, req.AppliedConfigVersion, req.TransactionPhase, req.TransactionVersion, req.OperationID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	out := map[string]any{
 		"node_state":             node.State,
 		"desired_config_version": node.DesiredConfigVersion,
-		"desired_config":         desired,
-	})
+	}
+	if cmd != nil && cmd.Action != domain.ConfigCmdNone {
+		out["config_command"] = cmd
+	} else if node.DesiredConfigVersion > req.AppliedConfigVersion {
+		cfg, hash, err := s.cfg.Store.GetNodeConfig(ctx, nodeID, node.DesiredConfigVersion)
+		if err == nil && len(cfg) > 0 {
+			out["desired_config"] = json.RawMessage(cfg)
+			out["config_command"] = &domain.ConfigCommand{
+				Action: domain.ConfigCmdApply, ConfigVersion: node.DesiredConfigVersion,
+				DesiredConfig: json.RawMessage(cfg), ConfigHash: hash, Signature: orch.signConfig(cfg),
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 var errAgentUnauthorized = domainError("unauthorized")

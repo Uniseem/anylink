@@ -2,31 +2,84 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8"/>
-  <title>WireMesh</title>
+  <title>WireMesh 控制台</title>
   <style>
-    body { font-family: system-ui, sans-serif; margin: 2rem; }
-    section { margin-bottom: 2rem; }
-    pre { background: #f4f4f4; padding: 1rem; overflow: auto; }
-    input { margin: 0.25rem; }
+    body { font-family: system-ui, sans-serif; margin: 1.5rem; }
+    .layout { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    canvas { border: 1px solid #ccc; width: 100%; background: #fafafa; }
+    pre { background: #f4f4f4; padding: 0.75rem; overflow: auto; max-height: 280px; }
+    section { margin-bottom: 1rem; }
   </style>
 </head>
 <body>
   <h1>WireMesh 控制台</h1>
-  <p>在请求头设置 <code>Authorization: Bearer &lt;admin-token&gt;</code> 后使用下方按钮加载数据。</p>
   <label>Admin token <input id="token" size="40"/></label>
   <section>
+    <button onclick="refreshAll()">刷新拓扑</button>
     <button onclick="load('/api/v1/status')">状态</button>
-    <button onclick="load('/api/v1/nodes')">节点</button>
-    <button onclick="load('/api/v1/physical-links')">物理链路</button>
-    <button onclick="load('/api/v1/logical-networks')">逻辑网络</button>
-    <button onclick="load('/api/v1/operations')">操作</button>
+    <button onclick="load('/api/v1/operations')">操作中心</button>
   </section>
-  <pre id="out">{}</pre>
+  <div class="layout">
+    <div>
+      <h2>物理拓扑</h2>
+      <canvas id="topo" width="520" height="360"></canvas>
+    </div>
+    <div>
+      <h2>API 输出</h2>
+      <pre id="out">{}</pre>
+    </div>
+  </div>
   <script>
-    async function load(path) {
+    let nodes = [], links = [];
+    async function api(path) {
       const token = document.getElementById('token').value;
       const res = await fetch(path, { headers: { Authorization: 'Bearer ' + token } });
-      document.getElementById('out').textContent = await res.text();
+      return res.json();
+    }
+    async function load(path) {
+      document.getElementById('out').textContent = JSON.stringify(await api(path), null, 2);
+    }
+    async function refreshAll() {
+      const n = await api('/api/v1/nodes');
+      const l = await api('/api/v1/physical-links');
+      nodes = n.nodes || [];
+      links = l.physical_links || [];
+      drawTopo();
+      document.getElementById('out').textContent = JSON.stringify({ nodes: nodes.length, links: links.length }, null, 2);
+    }
+    function drawTopo() {
+      const c = document.getElementById('topo');
+      const ctx = c.getContext('2d');
+      ctx.clearRect(0, 0, c.width, c.height);
+      const pos = {};
+      const cx = c.width / 2, cy = c.height / 2, r = Math.min(cx, cy) - 40;
+      nodes.forEach((n, i) => {
+        const a = (2 * Math.PI * i) / Math.max(nodes.length, 1);
+        pos[n.id] = { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+      });
+      ctx.strokeStyle = '#f5a623';
+      ctx.lineWidth = 2;
+      links.forEach(l => {
+        const a = pos[l.initiator_node_id], b = pos[l.listener_node_id];
+        if (!a || !b) return;
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        ctx.fillStyle = '#f5a623';
+        ctx.fillRect(mx - 3, my - 3, 6, 6);
+      });
+      nodes.forEach(n => {
+        const p = pos[n.id];
+        ctx.fillStyle = '#3366cc';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 14, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.fillStyle = '#111';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(n.name || n.id, p.x - 20, p.y + 28);
+      });
     }
   </script>
 </body>
