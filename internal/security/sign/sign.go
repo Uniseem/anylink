@@ -1,0 +1,65 @@
+// Package sign holds controller command signing keys (§22 config Ed25519).
+package sign
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"os"
+	"strings"
+)
+
+// KeyPair is an Ed25519 command signing key.
+type KeyPair struct {
+	Private ed25519.PrivateKey
+	Public  ed25519.PublicKey
+}
+
+// GenerateKey creates a new Ed25519 key pair.
+func GenerateKey() (KeyPair, error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return KeyPair{}, err
+	}
+	return KeyPair{Private: priv, Public: pub}, nil
+}
+
+// Save writes hex-encoded keys to paths with 0600.
+func (k KeyPair) Save(privPath, pubPath string) error {
+	if err := os.WriteFile(privPath, []byte(hex.EncodeToString(k.Private)), 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(pubPath, []byte(hex.EncodeToString(k.Public)), 0o600)
+}
+
+// LoadPrivate reads hex private key from disk.
+func LoadPrivate(path string) (ed25519.PrivateKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(raw) != ed25519.PrivateKeySize {
+		return nil, err
+	}
+	return ed25519.PrivateKey(raw), nil
+}
+
+// LoadPublic reads hex public key from disk.
+func LoadPublic(path string) (ed25519.PublicKey, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := hex.DecodeString(strings.TrimSpace(string(b)))
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, err
+	}
+	return ed25519.PublicKey(raw), nil
+}
+
+// PublicBase64URL returns base64url-encoded public key for Join Bundle.
+func PublicBase64URL(pub ed25519.PublicKey) string {
+	return base64.RawURLEncoding.EncodeToString(pub)
+}
