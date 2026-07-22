@@ -174,7 +174,11 @@ func (r *TransactionRunner) Recover() error {
 		if err != nil {
 			return r.Store.ClearTransaction()
 		}
+		if _, err := domain.ParseDesiredConfig(raw); err != nil {
+			return r.Store.ClearTransaction()
+		}
 		if err := r.Applier.ApplyDesired(raw, r.Root); err != nil {
+			_ = r.Store.ClearTransaction()
 			return err
 		}
 		return r.Store.SaveTransaction(&Transaction{Phase: "prepared", Version: tx.Version, OperationID: tx.OperationID})
