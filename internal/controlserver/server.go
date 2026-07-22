@@ -194,11 +194,6 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "nonce mismatch", http.StatusForbidden)
 		return
 	}
-	transport, err := s.cfg.Store.AllocateTransport(ctx, nil)
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
 	nodeID := domain.NodeID("node-" + uuid.NewString())
 	port := uint16(51820)
 	if req.WGListenPort > 0 {
@@ -208,19 +203,27 @@ func (s *Server) handleAgentRegister(w http.ResponseWriter, r *http.Request) {
 	if name == "" {
 		name = string(nodeID)
 	}
+	// Sign before allocating transport / claiming token so crypto failures do not burn pool.
 	certPEM, err := pki.SignCSR(s.cfg.CACertPEM, s.cfg.CAKeyPEM, s.cfg.Identity.NetworkID, string(nodeID), []byte(req.CSRPEM))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if err := s.cfg.Store.RegisterNode(ctx, repository.RegisterNodeInput{
-		NodeID: nodeID, Name: name, TransportIP: transport,
+	in := repository.RegisterNodeInput{
+		NodeID: nodeID, Name: name,
 		WGPublicKey: req.WGPublicKey, WGListenPort: port,
 		State: domain.NodeOnlineUnlinked, Now: now,
-	}, row.ID); err != nil {
+	}
+	if err := s.cfg.Store.RegisterNode(ctx, in, row.ID); err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	node, err := s.cfg.Store.GetNode(ctx, nodeID)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	transport := node.TransportIP
 	endpoints, _ := s.cfg.Store.ListControllerEndpoints(ctx)
 	var urls []string
 	for _, ep := range endpoints {

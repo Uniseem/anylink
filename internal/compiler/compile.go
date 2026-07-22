@@ -36,7 +36,6 @@ type Result struct {
 
 // Compile builds DesiredConfig for every node in input (§10 / §11 / §12).
 func Compile(in Input) (*Result, error) {
-	SetCompileNodeLookup(in.Nodes)
 	if len(in.Nodes) == 0 {
 		return &Result{Configs: map[domain.NodeID]*domain.DesiredConfig{}}, nil
 	}
@@ -50,7 +49,7 @@ func Compile(in Input) (*Result, error) {
 	}
 	out := make(map[domain.NodeID]*domain.DesiredConfig, len(in.Nodes))
 	for id, node := range in.Nodes {
-		cfg, err := compileNode(node, in.Links, networkViews, in.ControllerEndpoints, in.ConfigVersion)
+		cfg, err := compileNode(node, in.Nodes, in.Links, networkViews, in.ControllerEndpoints, in.ConfigVersion)
 		if err != nil {
 			return nil, err
 		}
@@ -111,6 +110,7 @@ func buildNetworkView(ns NetworkSpec, links map[domain.PhysicalLinkID]domain.Phy
 
 func compileNode(
 	node domain.Node,
+	nodes map[domain.NodeID]domain.Node,
 	links map[domain.PhysicalLinkID]domain.PhysicalLink,
 	networks []networkView,
 	controller []domain.ControllerEndpointRef,
@@ -134,7 +134,7 @@ func compileNode(
 			continue
 		}
 		peerNode := ensurePeer(peerMap, peerID, links, node.ID)
-		if n, ok := compileNodeLookup[peerID]; ok {
+		if n, ok := nodes[peerID]; ok {
 			addAllowed(peerNode, n.TransportIP)
 		}
 	}
@@ -164,7 +164,7 @@ func compileNode(
 					addAllowed(peerNode, ip)
 				}
 			}
-			if n, ok := compileNodeLookup[neighbor]; ok {
+			if n, ok := nodes[neighbor]; ok {
 				addAllowed(peerNode, n.TransportIP)
 			}
 		}
@@ -182,7 +182,7 @@ func compileNode(
 
 	peers := make([]domain.WireGuardPeer, 0, len(peerMap))
 	for id, p := range peerMap {
-		n, ok := compileNodeLookup[id]
+		n, ok := nodes[id]
 		if !ok {
 			return nil, fmt.Errorf("compiler: peer node %s missing", id)
 		}
@@ -235,12 +235,6 @@ func linkParticipates(node domain.NodeID, link domain.PhysicalLink) bool {
 	default:
 		return link.State.IsUsableForLogicalNetwork()
 	}
-}
-
-var compileNodeLookup map[domain.NodeID]domain.Node
-
-func SetCompileNodeLookup(nodes map[domain.NodeID]domain.Node) {
-	compileNodeLookup = nodes
 }
 
 func ensurePeer(m map[domain.NodeID]*domain.WireGuardPeer, peer domain.NodeID, links map[domain.PhysicalLinkID]domain.PhysicalLink, self domain.NodeID) *domain.WireGuardPeer {

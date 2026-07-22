@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"fmt"
+	"strings"
 
 	"github.com/FengYuchen1314/anylink/internal/compiler"
 	"github.com/FengYuchen1314/anylink/internal/domain"
@@ -40,7 +41,7 @@ func loadCommandPubkey(root string) (ed25519.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := string(b)
+	s := strings.TrimSpace(string(b))
 	if dec, err := hex.DecodeString(s); err == nil && len(dec) == ed25519.PublicKeySize {
 		return ed25519.PublicKey(dec), nil
 	}

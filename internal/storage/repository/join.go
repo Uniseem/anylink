@@ -102,10 +102,21 @@ func (s *Store) ClaimJoinToken(ctx context.Context, tx *sql.Tx, tokenHash string
 }
 
 // MarkJoinTokenClaimed updates token after successful registration.
+// Only one concurrent claim can succeed (state must still be pending).
 func (s *Store) MarkJoinTokenClaimed(ctx context.Context, tx *sql.Tx, tokenID, nodeID string, at time.Time) error {
-	_, err := exec(ctx, tx, s.DB, `UPDATE join_tokens SET state='claimed', claimed_node_id=?, claimed_at=? WHERE id=?`,
+	res, err := exec(ctx, tx, s.DB, `UPDATE join_tokens SET state='claimed', claimed_node_id=?, claimed_at=? WHERE id=? AND state='pending'`,
 		nodeID, at.UTC().Format(time.RFC3339), tokenID)
-	return err
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("join: token already claimed")
+	}
+	return nil
 }
 
 // AllocateTransport assigns the next permanent transport /32 (§5.1).
@@ -165,10 +176,19 @@ type RegisterNodeInput struct {
 }
 
 // RegisterNode inserts node and marks token claimed in one transaction.
+// Concurrent duplicate claims fail on MarkJoinTokenClaimed and roll back the insert.
 func (s *Store) RegisterNode(ctx context.Context, in RegisterNodeInput, tokenID string) error {
 	return s.WithTx(ctx, func(tx *sql.Tx) error {
+		transport := in.TransportIP
+		if transport == "" {
+			ip, err := s.AllocateTransport(ctx, tx)
+			if err != nil {
+				return err
+			}
+			transport = ip
+		}
 		n := domain.Node{
-			ID: in.NodeID, Name: in.Name, TransportIP: in.TransportIP,
+			ID: in.NodeID, Name: in.Name, TransportIP: transport,
 			WGPublicKey: in.WGPublicKey, WGListenPort: in.WGListenPort,
 			State: in.State, CreatedAt: in.Now,
 		}
