@@ -10,6 +10,7 @@ import (
 
 	"github.com/FengYuchen1314/anylink/internal/agent"
 	"github.com/FengYuchen1314/anylink/internal/domain"
+	"github.com/FengYuchen1314/anylink/internal/netlinkmgr"
 	"github.com/FengYuchen1314/anylink/internal/wgmanager"
 )
 
@@ -33,13 +34,21 @@ func TestAgentApplyDesiredWithMemoryBackend(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	mem := wgmanager.NewMemoryBackend()
-	applier := &agent.WGApplier{Manager: &wgmanager.Manager{Backend: mem}}
+	wgMem := wgmanager.NewMemoryBackend()
+	nlMem := netlinkmgr.NewMemoryBackend()
+	applier := &agent.ConfigApplier{
+		WireGuard: &wgmanager.Manager{Backend: wgMem},
+		Netlink:   &netlinkmgr.Manager{Backend: nlMem},
+	}
 	if err := applier.ApplyDesired(raw, root); err != nil {
 		t.Fatal(err)
 	}
-	st, err := mem.State("wgmesh0")
-	if err != nil || st.ListenPort != 51820 {
-		t.Fatalf("st=%+v err=%v", st, err)
+	wgSt, err := wgMem.State("wgmesh0")
+	if err != nil || wgSt.ListenPort != 51820 {
+		t.Fatalf("wg=%+v err=%v", wgSt, err)
+	}
+	nlSt, err := nlMem.State("wgmesh0")
+	if err != nil || len(nlSt.Addresses) != 1 {
+		t.Fatalf("nl=%+v err=%v", nlSt, err)
 	}
 }

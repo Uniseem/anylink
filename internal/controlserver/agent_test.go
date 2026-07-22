@@ -19,6 +19,7 @@ import (
 	"github.com/FengYuchen1314/anylink/internal/control"
 	"github.com/FengYuchen1314/anylink/internal/controlserver"
 	"github.com/FengYuchen1314/anylink/internal/domain"
+	"github.com/FengYuchen1314/anylink/internal/netlinkmgr"
 	"github.com/FengYuchen1314/anylink/internal/storage/repository"
 	"github.com/FengYuchen1314/anylink/internal/storage/sqlite"
 	"github.com/FengYuchen1314/anylink/internal/wgmanager"
@@ -102,10 +103,14 @@ func TestAgentHeartbeatMTLS(t *testing.T) {
 	agentCtx, agentStop := context.WithCancel(context.Background())
 	defer agentStop()
 	mem := wgmanager.NewMemoryBackend()
+	nlMem := netlinkmgr.NewMemoryBackend()
 	go func() {
 		_ = agent.Run(agent.RunConfig{
 			DataDir: nodeRoot, HeartbeatInterval: 100 * time.Millisecond, BaseContext: agentCtx,
-			WGApplier: &agent.WGApplier{Manager: &wgmanager.Manager{Backend: mem}},
+			WGApplier: &agent.ConfigApplier{
+				WireGuard: &wgmanager.Manager{Backend: mem},
+				Netlink:   &netlinkmgr.Manager{Backend: nlMem},
+			},
 		})
 	}()
 

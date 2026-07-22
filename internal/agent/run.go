@@ -12,7 +12,7 @@ type RunConfig struct {
 	DataDir           string
 	HeartbeatInterval time.Duration
 	BaseContext       context.Context
-	WGApplier         *WGApplier
+	WGApplier         *ConfigApplier
 }
 
 // Run starts heartbeat loop with process lock and config recovery (§16).
@@ -54,9 +54,9 @@ func Run(cfg RunConfig) error {
 			return err
 		}
 		if resp.DesiredConfigVersion > applied && len(resp.DesiredConfig) > 0 {
-			wg, err := cfg.WGApplier, error(nil)
-			if wg == nil {
-				wg, err = newDefaultWGApplier()
+			applier, err := cfg.WGApplier, error(nil)
+			if applier == nil {
+				applier, err = newDefaultConfigApplier()
 			}
 			if err != nil {
 				return err
@@ -64,7 +64,7 @@ func Run(cfg RunConfig) error {
 			if err := store.StageVersion(resp.DesiredConfigVersion, resp.DesiredConfig); err != nil {
 				return err
 			}
-			if err := wg.ApplyDesired(resp.DesiredConfig, root); err != nil {
+			if err := applier.ApplyDesired(resp.DesiredConfig, root); err != nil {
 				return err
 			}
 			if err := store.PromoteActive(resp.DesiredConfigVersion); err != nil {
