@@ -44,18 +44,28 @@ func (s *ConfigStore) ActiveVersion() (int64, error) {
 	return strconv.ParseInt(strings.TrimSpace(string(b)), 10, 64)
 }
 
-// SaveDesired stores a desired config version atomically and updates active.ref when newer.
-func (s *ConfigStore) SaveDesired(version int64, configJSON []byte) error {
+// StageVersion writes desired config without promoting active.ref.
+func (s *ConfigStore) StageVersion(version int64, configJSON []byte) error {
 	if err := s.EnsureLayout(); err != nil {
 		return err
 	}
 	name := filepath.Join(s.Root, "config", "versions", fmt.Sprintf("%d.json", version))
-	if err := writeAtomic(name, configJSON, 0o600); err != nil {
+	return writeAtomic(name, configJSON, 0o600)
+}
+
+// PromoteActive sets active.ref to version after successful apply.
+func (s *ConfigStore) PromoteActive(version int64) error {
+	return writeAtomic(filepath.Join(s.Root, "config", "active.ref"), []byte(strconv.FormatInt(version, 10)), 0o600)
+}
+
+// SaveDesired stores a desired config version atomically and updates active.ref when newer.
+func (s *ConfigStore) SaveDesired(version int64, configJSON []byte) error {
+	if err := s.StageVersion(version, configJSON); err != nil {
 		return err
 	}
 	cur, _ := s.ActiveVersion()
 	if version >= cur {
-		return writeAtomic(filepath.Join(s.Root, "config", "active.ref"), []byte(strconv.FormatInt(version, 10)), 0o600)
+		return s.PromoteActive(version)
 	}
 	return nil
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/FengYuchen1314/anylink/internal/domain"
 	"github.com/FengYuchen1314/anylink/internal/storage/repository"
 	"github.com/FengYuchen1314/anylink/internal/storage/sqlite"
+	"github.com/FengYuchen1314/anylink/internal/wgmanager"
 )
 
 func TestAgentHeartbeatMTLS(t *testing.T) {
@@ -100,9 +101,11 @@ func TestAgentHeartbeatMTLS(t *testing.T) {
 
 	agentCtx, agentStop := context.WithCancel(context.Background())
 	defer agentStop()
+	mem := wgmanager.NewMemoryBackend()
 	go func() {
 		_ = agent.Run(agent.RunConfig{
 			DataDir: nodeRoot, HeartbeatInterval: 100 * time.Millisecond, BaseContext: agentCtx,
+			WGApplier: &agent.WGApplier{Manager: &wgmanager.Manager{Backend: mem}},
 		})
 	}()
 

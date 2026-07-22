@@ -49,6 +49,17 @@ func (s *Server) handleAgentHeartbeat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	if baseline, err := s.cfg.Store.EnsureBaselineDesiredConfig(ctx, node); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	} else if baseline != nil {
+		node = &domain.Node{
+			ID: node.ID, Name: node.Name, TransportIP: node.TransportIP,
+			WGPublicKey: node.WGPublicKey, WGListenPort: node.WGListenPort,
+			State: node.State, DesiredConfigVersion: baseline.ConfigVersion,
+			AppliedConfigVersion: node.AppliedConfigVersion,
+		}
+	}
 	var desired json.RawMessage
 	if node.DesiredConfigVersion > 0 {
 		cfg, _, err := s.cfg.Store.GetNodeConfig(ctx, nodeID, node.DesiredConfigVersion)
