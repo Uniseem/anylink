@@ -1,0 +1,28 @@
+stages:
+- prepare
+- build
+- package
+- images
+- deliver
+variables:
+  GIT_DEPTH: '30'
+  GIT_STRATEGY: clone
+linux:
+  stage: build
+  tags:
+  - linux
+  - docker
+  rules:
+  - if: $CI_COMMIT_TAG && $CI_COMMIT_REF_PROTECTED == "true"
+  - if: ($CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api") && $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_COMMIT_REF_PROTECTED == "true"
+      && $RELEASE_TAG
+  image: golang:1.27-bookworm
+  script:
+  - bash .gitlab/release/linux.sh
+  - sh .gitlab/release/delivery.sh send release-files
+  artifacts:
+    name: $CI_PROJECT_PATH_SLUG-$CI_COMMIT_SHORT_SHA-linux
+    expire_in: 14 days
+    paths:
+    - release-files/
+    - .delivery/$CI_JOB_ID/
