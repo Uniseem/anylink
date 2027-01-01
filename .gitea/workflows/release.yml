@@ -1,0 +1,67 @@
+name: Release
+'on':
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        type: string
+        required: false
+        description: Version to build
+      check_tools:
+        type: string
+        required: false
+        description: 1 = runner self-test only
+      push_images:
+        type: string
+        required: false
+        description: 1 = publish registry images
+      manual_job:
+        type: string
+        required: false
+        description: Optional job name (npm-publish or development)
+  push:
+    tags:
+    - v*
+permissions:
+  contents: read
+jobs:
+  linux:
+    if: ${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && inputs.release_tag
+      != '' && inputs.check_tools != '1') }}
+    runs-on: bero-linux
+    container:
+      image: golang:1.27-bookworm
+    env:
+      CI_PROJECT_DIR: ${{ github.workspace }}
+      CI_COMMIT_SHA: ${{ github.sha }}
+      CI_COMMIT_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+      CI_JOB_NAME: linux
+      CI_JOB_ID: ${{ github.run_id }}-linux
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || inputs.release_tag || '' }}
+    steps:
+    - uses: actions/checkout@v4
+      with:
+        fetch-depth: 30
+        persist-credentials: false
+    - name: linux
+      shell: bash
+      run: |-
+        set -e
+        export CI_COMMIT_SHORT_SHA="$(printf %.8s "$CI_COMMIT_SHA")"
+        bash .gitlab/release/linux.sh
+    - name: Package output
+      shell: bash
+      run: |-
+        set -eu
+        mkdir -p .handoff
+        tar -czf .handoff/bundle.tar.gz release-files/
+        printf "%s" "$CI_COMMIT_SHA" >.handoff/commit
+        printf "%s" "$RELEASE_TAG" >.handoff/tag
+        sha256sum .handoff/bundle.tar.gz | cut -d" " -f1 >.handoff/sha256
+    - uses: actions/upload-artifact@v4
+      with:
+        name: linux
+        path: .handoff/
+        if-no-files-found: error
+        retention-days: 14
+        compression-level: 0
+        include-hidden-files: true
